@@ -181,8 +181,19 @@ export function ContratosRenovacionesManager({
         return true
       })
       .sort((a, b) => {
-        // Orden de prioridad:
-        // 1. Incompletos primero (para que el usuario los complete) o Vencidos
+        // En TOTAL MONITOREADOS (statusFilter === 'TODOS'):
+        // Orden 100% estático por Edificio y N° Unidad para que los registros permanezcan
+        // fijos en su lugar al ir completando o modificando datos sin saltar hacia abajo
+        if (statusFilter === 'TODOS') {
+          const compBuilding = a.building.localeCompare(b.building, 'es', { numeric: true })
+          if (compBuilding !== 0) return compBuilding
+          const compUnit = (a.unitNumber || '').localeCompare(b.unitNumber || '', 'es', { numeric: true })
+          if (compUnit !== 0) return compUnit
+          return a.id.localeCompare(b.id)
+        }
+
+        // Para el resto de los filtros (VENCIDOS, POR_VENCER, INCOMPLETOS, VIGENTES):
+        // 1. Incompletos primero o Vencidos
         const getPriority = (st: string) => {
           if (st === 'INCOMPLETO') return 0
           if (st === 'VENCIDO') return 1
@@ -199,7 +210,9 @@ export function ContratosRenovacionesManager({
           return a.analysis.daysRemaining - b.analysis.daysRemaining
         }
 
-        return a.building.localeCompare(b.building)
+        const compBuilding = a.building.localeCompare(b.building, 'es', { numeric: true })
+        if (compBuilding !== 0) return compBuilding
+        return (a.unitNumber || '').localeCompare(b.unitNumber || '', 'es', { numeric: true })
       })
   }, [contractsWithAnalysis, statusFilter, companyFilter, buildingFilter, searchTerm])
 
