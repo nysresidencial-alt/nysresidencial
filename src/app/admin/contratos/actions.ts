@@ -21,6 +21,7 @@ export async function updateContractRenewalDates(
   contractId: string,
   data: {
     contractDate?: string | null
+    contractEndDate?: string | null
     renewalPeriod?: string | null
     autoRenewal?: boolean
     noticeDays?: number
@@ -41,6 +42,7 @@ export async function updateContractRenewalDates(
       where: { id: contractId },
       data: {
         contractDate: data.contractDate !== undefined ? (data.contractDate?.trim() || null) : existing.contractDate,
+        contractEndDate: data.contractEndDate !== undefined ? (data.contractEndDate?.trim() || null) : existing.contractEndDate,
         renewalPeriod: data.renewalPeriod !== undefined ? (data.renewalPeriod?.trim().toUpperCase() || null) : existing.renewalPeriod,
         autoRenewal: data.autoRenewal !== undefined ? data.autoRenewal : existing.autoRenewal,
         noticeDays: data.noticeDays !== undefined ? Number(data.noticeDays) : existing.noticeDays,
@@ -162,7 +164,8 @@ export async function renewContractPeriod(
       existing.renewalPeriod,
       new Date(),
       existing.autoRenewal,
-      existing.noticeDays ?? 30
+      existing.noticeDays ?? 30,
+      existing.contractEndDate
     )
 
     // La nueva fecha de inicio del ciclo será la fecha de vencimiento anterior o la fecha de hoy

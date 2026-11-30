@@ -11,6 +11,8 @@ export interface RenewalAnalysis {
   cycleStartDateFormatted: string
   expirationDate: Date | null
   expirationDateFormatted: string
+  explicitEndDate: Date | null
+  contractEndDateFormatted: string
   noticeDays: number
   effectiveNoticeDays: number
   noticeDate: Date | null
@@ -159,38 +161,61 @@ export function addRenewalPeriod(
 }
 
 /**
+ * Calcula la fecha de término sugerida a partir de una fecha de inicio y un período
+ */
+export function calculateSuggestedEndDate(
+  startDateStr: string | null | undefined,
+  renewalPeriodStr: string | null | undefined
+): string | null {
+  const parsed = parseContractDate(startDateStr)
+  if (!parsed) return null
+  const period = parseRenewalPeriod(renewalPeriodStr)
+  if (period.isIndefinite || (period.years === 0 && period.months === 0 && period.days === 0)) {
+    return null
+  }
+  const end = addRenewalPeriod(parsed, period)
+  return toInputDate(end)
+}
+
+/**
  * Analiza un contrato y calcula su próximo vencimiento, días restantes y urgencia,
- * soportando prórroga automática sucesiva (ciclos) y ventana de aviso contractual (noticeDays: 30, 60, 90, 120)
- * más una holgura preventiva de 5 días para que la administración prepare y envíe las notificaciones.
+ * soportando prórroga automática sucesiva (ciclos), ventana de aviso contractual (noticeDays: 30, 60, 90, 120),
+ * fecha de término pactada explícita (contractEndDate) y holgura preventiva de 5 días.
  */
 export function analyzeContractRenewal(
   contractDateStr: string | null | undefined,
   renewalPeriodStr: string | null | undefined,
   referenceDate: Date = new Date(),
   autoRenewal: boolean = true,
-  noticeDays: number = 30
+  noticeDays: number = 30,
+  contractEndDateStr?: string | null | undefined
 ): RenewalAnalysis {
   const parsedDate = parseContractDate(contractDateStr)
+  const parsedEndDate = parseContractDate(contractEndDateStr)
   const periodInfo = parseRenewalPeriod(renewalPeriodStr)
   const safeNoticeDays = Number(noticeDays) > 0 ? Number(noticeDays) : 30
   const bufferDays = 5
   const effectiveNoticeDays = safeNoticeDays + bufferDays
 
-  // 1. Datos incompletos
-  if (!parsedDate || (!periodInfo.isIndefinite && periodInfo.years === 0 && periodInfo.months === 0 && periodInfo.days === 0)) {
+  // 1. Datos incompletos: si no hay fecha de inicio ni fecha de término, o no hay período definido
+  const hasNoDate = !parsedDate && !parsedEndDate
+  const hasNoPeriod = !periodInfo.isIndefinite && periodInfo.years === 0 && periodInfo.months === 0 && periodInfo.days === 0
+  if (hasNoDate || (!parsedEndDate && hasNoPeriod)) {
     return {
       status: 'INCOMPLETO',
-      statusLabel: !parsedDate && (!renewalPeriodStr || renewalPeriodStr.trim() === '')
+      statusLabel: hasNoDate && (!renewalPeriodStr || renewalPeriodStr.trim() === '')
         ? 'Falta Fecha y Período'
-        : !parsedDate
+        : hasNoDate
         ? 'Falta Fecha Contrato'
         : 'Falta Período',
       autoRenewal,
       cycleNumber: 1,
-      cycleStartDate: null,
-      cycleStartDateFormatted: '-',
-      expirationDate: null,
-      expirationDateFormatted: 'Sin fecha de vencimiento',
+      cycleStartDate: parsedDate,
+      cycleStartDateFormatted: parsedDate ? formatDisplayDate(parsedDate) : '-',
+      expirationDate: parsedEndDate,
+      expirationDateFormatted: parsedEndDate ? formatDisplayDate(parsedEndDate) : 'Sin fecha de vencimiento',
+      explicitEndDate: parsedEndDate,
+      contractEndDateFormatted: parsedEndDate ? formatDisplayDate(parsedEndDate) : '-',
       noticeDays: safeNoticeDays,
       effectiveNoticeDays,
       noticeDate: null,
@@ -213,16 +238,18 @@ export function analyzeContractRenewal(
       autoRenewal,
       cycleNumber: 1,
       cycleStartDate: parsedDate,
-      cycleStartDateFormatted: formatDisplayDate(parsedDate),
-      expirationDate: null,
-      expirationDateFormatted: 'Plazo Indefinido',
+      cycleStartDateFormatted: parsedDate ? formatDisplayDate(parsedDate) : '-',
+      expirationDate: parsedEndDate,
+      expirationDateFormatted: parsedEndDate ? formatDisplayDate(parsedEndDate) : 'Plazo Indefinido',
+      explicitEndDate: parsedEndDate,
+      contractEndDateFormatted: parsedEndDate ? formatDisplayDate(parsedEndDate) : '-',
       noticeDays: safeNoticeDays,
       effectiveNoticeDays,
       noticeDate: null,
       noticeDateFormatted: '-',
       alertStartDate: null,
       alertStartDateFormatted: '-',
-      contractDateFormatted: formatDisplayDate(parsedDate),
+      contractDateFormatted: parsedDate ? formatDisplayDate(parsedDate) : 'No registrada',
       daysRemaining: null,
       daysText: 'Indefinido',
       urgency: 'indefinite',
@@ -231,12 +258,19 @@ export function analyzeContractRenewal(
   }
 
   const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate())
-  let cycleStart = new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate())
-  let cycleEnd = addRenewalPeriod(cycleStart, periodInfo)
+  let cycleStart = parsedDate
+    ? new Date(parsedDate.getFullYear(), parsedDate.getMonth(), parsedDate.getDate())
+    : new Date(today.getFullYear(), today.getMonth(), today.getDate())
+
+  // Si hay fecha de término pactada explícita, el ciclo 1 termina en esa fecha; si no, suma el período
+  let cycleEnd = parsedEndDate
+    ? new Date(parsedEndDate.getFullYear(), parsedEndDate.getMonth(), parsedEndDate.getDate())
+    : addRenewalPeriod(cycleStart, periodInfo)
+
   let cycleNumber = 1
 
-  if (autoRenewal) {
-    // Si tiene renovación automática, avanzamos de ciclo mientras el ciclo ya haya concluido en el pasado (cycleEnd < today)
+  if (autoRenewal && (periodInfo.years > 0 || periodInfo.months > 0 || periodInfo.days > 0)) {
+    // Si tiene renovación automática, avanzamos de ciclo mientras el ciclo ya haya concluido en el pasado
     while (cycleEnd.getTime() < today.getTime()) {
       cycleStart = new Date(cycleEnd.getTime())
       cycleEnd = addRenewalPeriod(cycleStart, periodInfo)
@@ -263,16 +297,18 @@ export function analyzeContractRenewal(
       autoRenewal,
       cycleNumber: 1,
       cycleStartDate: parsedDate,
-      cycleStartDateFormatted: formatDisplayDate(parsedDate),
+      cycleStartDateFormatted: parsedDate ? formatDisplayDate(parsedDate) : '-',
       expirationDate: cycleEnd,
       expirationDateFormatted: formatDisplayDate(cycleEnd),
+      explicitEndDate: parsedEndDate,
+      contractEndDateFormatted: parsedEndDate ? formatDisplayDate(parsedEndDate) : '-',
       noticeDays: safeNoticeDays,
       effectiveNoticeDays,
       noticeDate,
       noticeDateFormatted: formatDisplayDate(noticeDate),
       alertStartDate,
       alertStartDateFormatted: formatDisplayDate(alertStartDate),
-      contractDateFormatted: formatDisplayDate(parsedDate),
+      contractDateFormatted: parsedDate ? formatDisplayDate(parsedDate) : 'No registrada',
       daysRemaining,
       daysText: absDays === 1 ? 'Venció ayer' : `Vencido hace ${absDays} días`,
       urgency: 'critical',
@@ -291,13 +327,15 @@ export function analyzeContractRenewal(
       cycleStartDateFormatted: formatDisplayDate(cycleStart),
       expirationDate: cycleEnd,
       expirationDateFormatted: formatDisplayDate(cycleEnd),
+      explicitEndDate: parsedEndDate,
+      contractEndDateFormatted: parsedEndDate ? formatDisplayDate(parsedEndDate) : '-',
       noticeDays: safeNoticeDays,
       effectiveNoticeDays,
       noticeDate,
       noticeDateFormatted: formatDisplayDate(noticeDate),
       alertStartDate,
       alertStartDateFormatted: formatDisplayDate(alertStartDate),
-      contractDateFormatted: formatDisplayDate(parsedDate),
+      contractDateFormatted: parsedDate ? formatDisplayDate(parsedDate) : 'No registrada',
       daysRemaining,
       daysText:
         daysRemaining === 0
@@ -320,13 +358,15 @@ export function analyzeContractRenewal(
     cycleStartDateFormatted: formatDisplayDate(cycleStart),
     expirationDate: cycleEnd,
     expirationDateFormatted: formatDisplayDate(cycleEnd),
+    explicitEndDate: parsedEndDate,
+    contractEndDateFormatted: parsedEndDate ? formatDisplayDate(parsedEndDate) : '-',
     noticeDays: safeNoticeDays,
     effectiveNoticeDays,
     noticeDate,
     noticeDateFormatted: formatDisplayDate(noticeDate),
     alertStartDate,
     alertStartDateFormatted: formatDisplayDate(alertStartDate),
-    contractDateFormatted: formatDisplayDate(parsedDate),
+    contractDateFormatted: parsedDate ? formatDisplayDate(parsedDate) : 'No registrada',
     daysRemaining,
     daysText: `Vigente (vence en ${daysRemaining}d)`,
     urgency: 'normal',

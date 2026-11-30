@@ -27,6 +27,7 @@ import {
   SlidersHorizontal,
   ArrowRight,
   MessageCircle,
+  CalendarCheck,
 } from 'lucide-react'
 import {
   analyzeContractRenewal,
@@ -118,7 +119,8 @@ export function ContratosRenovacionesManager({
         c.renewalPeriod,
         new Date(),
         c.autoRenewal ?? true,
-        c.noticeDays ?? 30
+        c.noticeDays ?? 30,
+        c.contractEndDate
       )
       return {
         ...c,
@@ -236,6 +238,24 @@ export function ContratosRenovacionesManager({
     setRowError(null)
 
     const res = await updateContractRenewalDates(contractId, { contractDate: newDate })
+    setSavingRowId(null)
+
+    if (res.error) {
+      setRowError({ id: contractId, msg: res.error })
+    } else if (res.contract) {
+      setContracts((prev) =>
+        prev.map((c) => (c.id === contractId ? { ...c, ...res.contract } : c))
+      )
+      setSavedRowId(contractId)
+      setTimeout(() => setSavedRowId(null), 2500)
+    }
+  }
+
+  async function handleEndDateChange(contractId: string, newEndDate: string) {
+    setSavingRowId(contractId)
+    setRowError(null)
+
+    const res = await updateContractRenewalDates(contractId, { contractEndDate: newEndDate })
     setSavingRowId(null)
 
     if (res.error) {
@@ -729,7 +749,13 @@ export function ContratosRenovacionesManager({
                 <th className="py-3.5 px-4 min-w-[170px]">
                   <div className="flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-primary" />
-                    <span>Fecha Contrato</span>
+                    <span>Fecha Inicio</span>
+                  </div>
+                </th>
+                <th className="py-3.5 px-4 min-w-[170px]">
+                  <div className="flex items-center gap-1" title="Fecha de término pactada del contrato (opcional). Si está vacía, se calcula automáticamente según el período.">
+                    <CalendarCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Fecha Término</span>
                   </div>
                 </th>
                 <th className="py-3.5 px-4 min-w-[170px]">
@@ -758,7 +784,7 @@ export function ContratosRenovacionesManager({
             <tbody className="divide-y divide-border/60">
               {paginatedContracts.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-muted-foreground">
+                  <td colSpan={11} className="py-12 text-center text-muted-foreground">
                     <div className="max-w-sm mx-auto space-y-2">
                       <Calendar className="w-8 h-8 mx-auto text-muted-foreground/50" />
                       <p className="font-semibold text-foreground">No se encontraron contratos con estos filtros.</p>
@@ -877,8 +903,8 @@ export function ContratosRenovacionesManager({
                         </div>
                       </td>
 
-                      {/* Fecha Contrato (EDITABLE DIRECTO EN LA CELDA) */}
-                      <td className="py-3.5 px-4">
+                      {/* Fecha Inicio (EDITABLE DIRECTO EN LA CELDA) */}
+                      <td className="py-3.5 px-4 min-w-[160px]">
                         <div className="space-y-1">
                           <div className="relative flex items-center gap-1.5">
                             <DatePickerField
@@ -901,9 +927,44 @@ export function ContratosRenovacionesManager({
                           </div>
                           <div className="text-[10px]">
                             {c.contractDate ? (
-                              <span className="text-muted-foreground">Base: {a.contractDateFormatted}</span>
+                              <span className="text-muted-foreground">Inicio: {a.contractDateFormatted}</span>
                             ) : (
-                              <span className="text-amber-700 dark:text-amber-400 font-medium">⚠️ Sin fecha registrada</span>
+                              <span className="text-amber-700 dark:text-amber-400 font-medium">⚠️ Sin inicio</span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Fecha Término Pactada (EDITABLE DIRECTO EN LA CELDA) */}
+                      <td className="py-3.5 px-4 min-w-[160px]">
+                        <div className="space-y-1">
+                          <div className="relative flex items-center gap-1.5">
+                            <DatePickerField
+                              value={c.contractEndDate}
+                              onChange={(newIso) => handleEndDateChange(c.id, newIso)}
+                              compact
+                              placeholder="DD/MM/AAAA"
+                            />
+                            {isSavedThis && (
+                              <span className="text-emerald-600 font-black text-xs shrink-0 animate-in fade-in" title="Guardado en base de datos">
+                                ✓
+                              </span>
+                            )}
+                            {isSavingThis && (
+                              <span className="text-primary text-[10px] shrink-0 font-medium animate-pulse">
+                                ...
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px]">
+                            {c.contractEndDate ? (
+                              <span className="text-emerald-700 dark:text-emerald-400 font-medium">Pactada: {a.contractEndDateFormatted}</span>
+                            ) : a.expirationDate ? (
+                              <span className="text-muted-foreground" title="Calculada automáticamente según período de renovación">
+                                Calc: {a.expirationDateFormatted}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">Sin término</span>
                             )}
                           </div>
                         </div>

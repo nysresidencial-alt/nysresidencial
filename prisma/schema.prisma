@@ -166,7 +166,8 @@ model RentalContract {
   address               String?       // Dirección específica (ej. "1 Poniente Nº 635 Talca")
   storageNumber         String?       // Bodega N°
   parkingNumber         String?       // Estacionamiento N°
-  contractDate          String?       // Fecha Contrato (texto o ISO)
+  contractDate          String?       // Fecha Contrato / Inicio (texto o ISO)
+  contractEndDate       String?       // Fecha Término pactada del contrato (texto o ISO)
   renewalPeriod         String?       // "6 MESES", "1 AÑO", etc.
   autoRenewal           Boolean       @default(true) // Prórroga automática o tácita reconducción
   noticeDays            Int           @default(30) // Días de aviso antes de término de contrato (Leasity: 30, 60, 90, 120)

@@ -24,6 +24,7 @@ export interface ContractFormData {
   storageNumber?: string | null
   parkingNumber?: string | null
   contractDate?: string | null
+  contractEndDate?: string | null
   renewalPeriod?: string | null
   autoRenewal?: boolean
   noticeDays?: number
@@ -86,6 +87,7 @@ export async function updateContractRecord(contractId: string, data: ContractFor
         storageNumber: data.storageNumber?.trim() || null,
         parkingNumber: data.parkingNumber?.trim() || null,
         contractDate: data.contractDate?.trim() || null,
+        contractEndDate: data.contractEndDate !== undefined ? (data.contractEndDate?.trim() || null) : undefined,
         renewalPeriod: data.renewalPeriod?.trim() || null,
         autoRenewal: data.autoRenewal !== undefined ? data.autoRenewal : undefined,
         noticeDays: data.noticeDays !== undefined ? Number(data.noticeDays) : undefined,
@@ -243,6 +245,7 @@ export async function createContractRecord(data: ContractFormData) {
         storageNumber: data.storageNumber?.trim() || null,
         parkingNumber: data.parkingNumber?.trim() || null,
         contractDate: data.contractDate?.trim() || null,
+        contractEndDate: data.contractEndDate !== undefined ? (data.contractEndDate?.trim() || null) : undefined,
         renewalPeriod: data.renewalPeriod?.trim() || null,
         autoRenewal: data.autoRenewal !== undefined ? data.autoRenewal : true,
         noticeDays: data.noticeDays !== undefined ? Number(data.noticeDays) : 30,

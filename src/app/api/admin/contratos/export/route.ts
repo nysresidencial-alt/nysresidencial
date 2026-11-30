@@ -45,7 +45,8 @@ export async function GET(request: NextRequest) {
           c.renewalPeriod,
           new Date(),
           c.autoRenewal,
-          c.noticeDays ?? 30
+          c.noticeDays ?? 30,
+          c.contractEndDate
         )
 
         // Filtro por edificio
@@ -83,7 +84,8 @@ export async function GET(request: NextRequest) {
           'DÍAS AVISO PACTADOS': `${c.noticeDays ?? 30} DÍAS`,
           'FECHA LÍMITE AVISO': analysis.noticeDateFormatted,
           'INICIO ALERTA SISTEMA': analysis.alertStartDateFormatted,
-          'FECHA CONTRATO INICIAL': analysis.contractDateFormatted,
+          'FECHA INICIO CONTRATO': analysis.contractDateFormatted,
+          'FECHA TÉRMINO PACTADA': analysis.contractEndDateFormatted,
           'PERÍODO RENOVACIÓN': c.renewalPeriod || 'SIN ESPECIFICAR',
           'EDIFICIO': c.building,
           'UNIDAD': c.unitNumber,

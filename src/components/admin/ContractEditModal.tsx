@@ -45,6 +45,7 @@ export interface ContractItem {
   storageNumber: string | null
   parkingNumber: string | null
   contractDate: string | null
+  contractEndDate?: string | null
   renewalPeriod: string | null
   autoRenewal?: boolean
   noticeDays?: number
@@ -156,6 +157,7 @@ export function ContractEditModal({
 
   // Contrato
   const [contractDate, setContractDate] = useState(contract?.contractDate || '')
+  const [contractEndDate, setContractEndDate] = useState(contract?.contractEndDate || '')
   const [renewalPeriod, setRenewalPeriod] = useState(contract?.renewalPeriod || '1 AÑO')
   const [autoRenewal, setAutoRenewal] = useState(contract?.autoRenewal ?? true)
   const [noticeDays, setNoticeDays] = useState<number>(contract?.noticeDays ?? 30)
@@ -241,6 +243,7 @@ export function ContractEditModal({
       storageNumber: storageNumber.trim() || null,
       parkingNumber: parkingNumber.trim() || null,
       contractDate: contractDate.trim() || null,
+      contractEndDate: contractEndDate.trim() || null,
       renewalPeriod: renewalPeriod.trim() || null,
       autoRenewal,
       noticeDays: Number(noticeDays) || 30,
@@ -472,8 +475,12 @@ export function ContractEditModal({
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div>
-                    <span className="text-muted-foreground block text-[11px]">Fecha Contrato:</span>
+                    <span className="text-muted-foreground block text-[11px]">Fecha Contrato (Inicio):</span>
                     <span className="text-foreground font-semibold">{contract.contractDate || 'No registrada'}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">Fecha Término Pactada:</span>
+                    <span className="text-foreground font-semibold">{contract.contractEndDate || 'Calculada por período'}</span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block text-[11px]">Período Renovación:</span>
@@ -1042,11 +1049,18 @@ export function ContractEditModal({
               {/* TAB 3: VALORES Y CONDICIONES */}
               {activeTab === 'valores' && (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     <DatePickerField
-                      label="Fecha de Contrato"
+                      label="Fecha de Contrato (Inicio)"
                       value={contractDate}
                       onChange={setContractDate}
+                      placeholder="DD/MM/AAAA"
+                    />
+
+                    <DatePickerField
+                      label="Fecha Término (Pactada)"
+                      value={contractEndDate}
+                      onChange={setContractEndDate}
                       placeholder="DD/MM/AAAA"
                     />
 
