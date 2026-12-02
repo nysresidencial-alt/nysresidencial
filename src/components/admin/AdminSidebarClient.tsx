@@ -32,6 +32,7 @@ import {
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  Wrench,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/components/ThemeProvider';
@@ -103,9 +104,22 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
   // Verificación de permisos según rol
   function hasPermission(key: string): boolean {
     if (!currentUser) {
-      return key !== 'usuarios' && key !== 'vouchers' && key !== 'arriendos' && key !== 'contratos';
+      return (
+        key !== 'usuarios' &&
+        key !== 'vouchers' &&
+        key !== 'arriendos' &&
+        key !== 'contratos' &&
+        key !== 'ordenes_trabajo'
+      );
     }
     if (currentUser.isSuperadmin) return true;
+
+    // Módulo de Mantención (exclusivo para Mantencion o quien tenga permiso explícito)
+    if (key === 'ordenes_trabajo') {
+      const roleLower = currentUser.roleName?.toLowerCase() || '';
+      const isMantencion = roleLower.includes('mantencion') || roleLower.includes('mantención');
+      return Boolean(isMantencion || (currentUser.permissions?.[key]?.view ?? false));
+    }
 
     // Módulos contables
     if (
@@ -127,6 +141,19 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
 
   // Definición de grupos y enlaces del sistema
   const rawGroups: NavGroup[] = [
+    {
+      id: 'mantencion',
+      name: 'Mantención',
+      items: [
+        {
+          key: 'ordenes_trabajo',
+          name: 'Órdenes de Trabajo',
+          href: '/admin/ordenes-trabajo',
+          icon: Wrench,
+          description: 'Emisión de órdenes de trabajo, PDF y directorio de maestros',
+        },
+      ],
+    },
     {
       id: 'finanzas',
       name: 'Finanzas & Arriendos',

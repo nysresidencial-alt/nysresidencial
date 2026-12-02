@@ -11,6 +11,7 @@ export type AdminModule =
   | 'vouchers'
   | 'arriendos'
   | 'propietarios'
+  | 'ordenes_trabajo'
   | 'contabilidad' // Reservado para futura fase
 
 export type ActionType = 'view' | 'create' | 'edit' | 'delete'
@@ -116,6 +117,13 @@ export const ADMIN_MODULES: {
     hasCrud: true,
   },
   {
+    key: 'ordenes_trabajo',
+    name: 'Órdenes de Trabajo',
+    href: '/admin/ordenes-trabajo',
+    description: 'Emisión y control de órdenes de trabajo de mantención, PDF y directorio de maestros',
+    hasCrud: true,
+  },
+  {
     key: 'contabilidad',
     name: 'Contabilidad',
     href: '/admin/contabilidad',
@@ -140,6 +148,8 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       usuarios: { view: true, create: true, edit: true, delete: true },
       arriendos: { view: true, create: true, edit: true, delete: true },
       vouchers: { view: true, create: true, edit: true, delete: true },
+      propietarios: { view: true, create: true, edit: true, delete: true },
+      ordenes_trabajo: { view: true, create: true, edit: true, delete: true },
       contabilidad: { view: true, create: true, edit: true, delete: true },
     },
   },
@@ -158,6 +168,8 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       usuarios: { view: false },
       arriendos: { view: false },
       vouchers: { view: false },
+      propietarios: { view: false },
+      ordenes_trabajo: { view: false },
       contabilidad: { view: false },
     },
   },
@@ -168,15 +180,37 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
     permissions: {
       arriendos: { view: true, create: true, edit: true, delete: true },
       vouchers: { view: true, create: true, edit: true, delete: true },
+      propietarios: { view: true, create: true, edit: true, delete: true },
       contabilidad: { view: true, create: true, edit: true, delete: true },
       clientes: { view: true },
       propiedades: { view: true },
       portafolio: { view: true },
+      ordenes_trabajo: { view: false },
       carrusel: { view: false },
       contenido: { view: false },
       solicitudes: { view: false },
       oficinas: { view: false },
       usuarios: { view: false },
+    },
+  },
+  {
+    name: 'Mantencion',
+    description: 'Gestión y emisión de Órdenes de Trabajo, generación de PDF y directorio de maestros.',
+    isSystem: true,
+    permissions: {
+      ordenes_trabajo: { view: true, create: true, edit: true, delete: true },
+      propiedades: { view: false },
+      clientes: { view: false },
+      portafolio: { view: false },
+      carrusel: { view: false },
+      contenido: { view: false },
+      solicitudes: { view: false },
+      oficinas: { view: false },
+      usuarios: { view: false },
+      arriendos: { view: false },
+      vouchers: { view: false },
+      propietarios: { view: false },
+      contabilidad: { view: false },
     },
   },
 ]

@@ -194,6 +194,7 @@ model RentalContract {
   previousRent          Float?        // Arriendo anterior
   
   vouchers              LeaseVoucher[]
+  workOrders            WorkOrder[]
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
 }
@@ -255,5 +256,69 @@ model PropertyOwner {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }
+
+model MaintenanceProvider {
+  id            String      @id @default(cuid())
+  name          String      // Nombre completo o razón social del maestro/contratista
+  rut           String?     // RUT (ej: "27 010 650-1")
+  bankName      String?     // Banco (ej: "BANCO FALABELLA")
+  accountType   String?     // Tipo de cuenta (ej: "CUENTA CORRIENTE")
+  accountNumber String?     // N° de cuenta (ej: "1-584-231759-0")
+  email         String?     // Correo electrónico
+  phone         String?     // Teléfono opcional
+  specialty     String?     // Especialidad opcional (ej: "Gasfitería", "Techumbre", "Electricidad")
+  workOrders    WorkOrder[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model WorkOrder {
+  id            String               @id @default(cuid())
+  orderNumber   Int                  @unique // Correlativo de Orden de Trabajo (ej: 36, 37...)
+  status        String               @default("En Proceso") // "Borrador", "En Proceso", "Terminada", "Pagada", "Anulada"
+
+  // Fechas
+  startDate     String?              // FECHA/INICIO (ISO YYYY-MM-DD o DD-MM-YYYY)
+  endDate       String?              // FECHA/TERM.
+
+  // Vínculo opcional con propiedad/contrato existente
+  contractId    String?
+  contract      RentalContract?      @relation(fields: [contractId], references: [id], onDelete: SetNull)
+
+  // Datos de propiedad y cargo (exactos de la Orden de Trabajo)
+  ownerName     String               // PROPIETARIO
+  propertyName  String               // PROPIEDAD (Edificio, Villa, Dirección)
+  unitLabel     String               @default("CASA") // Etiqueta unidad: CASA, DEPTO, BODEGA, LOCAL, ESTAC., OFICINA
+  unitNumber    String?              // Número de casa/depto/unidad
+  billedTo      String?              // COMPRA O CARGO (ej: "SUNRISE LIMITADA")
+  billedToRut   String?              // RUT de quien asume el cargo
+
+  // Descripción del trabajo y costos
+  description   String               // DESCRIPCION (tarea/trabajo)
+  materialsCost Float                @default(0) // MATERIALES ($)
+  laborCost     Float                @default(0) // MANO DE OBRA ($)
+  laborDetail   String?              // Detalle personalizable de mano de obra (ej: "$10.000 X M²")
+  totalCost     Float                @default(0) // TOTAL ($) - auto-calculado pero editable
+
+  // Maestro / Contratista y Datos Bancarios
+  providerId    String?
+  provider      MaintenanceProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  providerName  String?              // TRABAJO REALIZADO POR
+  providerRut   String?              // RUT maestro
+  bankName      String?              // Banco (ej: "BANCO FALABELLA")
+  accountType   String?              // Tipo de cuenta (ej: "CUENTA CORRIENTE")
+  accountNumber String?              // N° CUENTA
+  providerEmail String?              // CORREO
+
+  // Arrendatario y Observaciones
+  tenantName    String?              // ARRENDATARIO
+  observations  String?              // OBSERVACIONES
+
+  // Auditoría
+  createdBy     String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+}
+
 
 

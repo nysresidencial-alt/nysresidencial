@@ -146,8 +146,14 @@ export function getFirstAllowedRoute(session: {
     return '/admin/dashboard'
   }
 
+  // Para el rol de Mantención, ir directo a Órdenes de Trabajo
+  if (roleName.includes('mantencion') || roleName.includes('mantención')) {
+    return '/admin/ordenes-trabajo'
+  }
+
   // Lista ordenada de módulos según la navegación
   const MODULE_ROUTES: { key: string; href: string }[] = [
+    { key: 'ordenes_trabajo', href: '/admin/ordenes-trabajo' },
     { key: 'dashboard', href: '/admin/dashboard' },
     { key: 'propiedades', href: '/admin' },
     { key: 'arriendos', href: '/admin/arriendos' },
@@ -259,6 +265,13 @@ export function hasPermission(
   const roleLower = session.roleName?.toLowerCase() || ''
   if (roleLower.includes('contabilidad')) {
     if (['dashboard', 'vouchers', 'arriendos', 'propietarios', 'datos', 'correos'].includes(moduleKey)) {
+      return true
+    }
+  }
+
+  // Rol Mantencion tiene acceso completo a Órdenes de Trabajo
+  if (roleLower.includes('mantencion') || roleLower.includes('mantención')) {
+    if (moduleKey === 'ordenes_trabajo') {
       return true
     }
   }
