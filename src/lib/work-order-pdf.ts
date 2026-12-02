@@ -135,33 +135,33 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   // Fila 2: PROPIETARIO
   rowY += lineH
   doc.text('PROPIETARIO:', labelRightX, rowY, { align: 'right' })
-  doc.text((order.ownerName || '').trim(), valueStartX, rowY, {
+  doc.text((order.ownerName || '').trim().toUpperCase(), valueStartX, rowY, {
     maxWidth: boxWidth - (valueStartX - marginX) - 3,
   })
 
   // Fila 3: PROPIEDAD
   rowY += lineH
   doc.text('PROPIEDAD:', labelRightX, rowY, { align: 'right' })
-  doc.text((order.propertyName || '').trim(), valueStartX, rowY, {
+  doc.text((order.propertyName || '').trim().toUpperCase(), valueStartX, rowY, {
     maxWidth: boxWidth - (valueStartX - marginX) - 3,
   })
 
   // Fila 4: CASA / DEPTO / BODEGA / etc.
   rowY += lineH
-  const unitLabelClean = (order.unitLabel || 'CASA').trim().replace(/:$/, '')
+  const unitLabelClean = (order.unitLabel || 'CASA').trim().toUpperCase().replace(/:$/, '')
   doc.text(`${unitLabelClean}:`, labelRightX, rowY, { align: 'right' })
-  doc.text((order.unitNumber || '').trim(), valueStartX, rowY)
+  doc.text((order.unitNumber || '').trim().toUpperCase(), valueStartX, rowY)
 
   // Fila 5: COMPRA O CARGO y RUT
   rowY += lineH
   doc.text('COMPRA O CARGO:', labelRightX, rowY, { align: 'right' })
-  doc.text((order.billedTo || '').trim(), valueStartX, rowY, {
+  doc.text((order.billedTo || '').trim().toUpperCase(), valueStartX, rowY, {
     maxWidth: 74,
   })
 
   const rutLabelX = marginX + 135
   doc.text('RUT:', rutLabelX, rowY, { align: 'right' })
-  doc.text((order.billedToRut || '').trim(), rutLabelX + 2.5, rowY)
+  doc.text((order.billedToRut || '').trim().toUpperCase(), rutLabelX + 2.5, rowY)
 
   cursorY = rowY + 3.5
   drawDivider(cursorY, 0.55)
@@ -183,7 +183,7 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10.5)
 
-  const descText = (order.description || '').trim()
+  const descText = (order.description || '').trim().toUpperCase()
   const descLines = doc.splitTextToSize(descText, boxWidth - 6)
   if (descLines.length > 0 && descText) {
     doc.text(descLines, marginX + 2.5, descTop + 6)
@@ -206,7 +206,7 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   const laborMoneyStr = formatWorkOrderMoney(order.laborCost)
   doc.text(laborMoneyStr, costValX, laborY)
 
-  const laborDetailStr = formatLaborDetail(order.laborDetail)
+  const laborDetailStr = formatLaborDetail(order.laborDetail).toUpperCase()
   if (laborDetailStr) {
     const moneyWidth = doc.getTextWidth(laborMoneyStr)
     doc.text(laborDetailStr, costValX + moneyWidth + 5, laborY, {
@@ -231,12 +231,12 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   doc.setFontSize(10.5)
 
   doc.text(
-    `TRABAJO REALIZADO POR: ${(order.providerName || '').trim()}`,
+    `TRABAJO REALIZADO POR: ${(order.providerName || '').trim().toUpperCase()}`,
     marginX + 2.5,
     providerTop + 6,
     { maxWidth: boxWidth - 5 }
   )
-  doc.text(`RUT: ${(order.providerRut || '').trim()}`, marginX + 2.5, providerTop + 13)
+  doc.text(`RUT: ${(order.providerRut || '').trim().toUpperCase()}`, marginX + 2.5, providerTop + 13)
 
   cursorY = providerTop + 22
   drawDivider(cursorY, 0.55)
@@ -250,15 +250,15 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   doc.text('DATOS BANCARIOS', marginX + 2.5, bankTop + 6)
 
   doc.setFont('helvetica', 'normal')
-  const bankLine = formatBankLine(order.bankName, order.accountType)
+  const bankLine = formatBankLine(order.bankName, order.accountType).toUpperCase()
   doc.text(bankLine, marginX + 2.5, bankTop + 12.8, { maxWidth: boxWidth - 5 })
   doc.text(
-    `N° CUENTA:${(order.accountNumber || '').trim()}`,
+    `N° CUENTA:${(order.accountNumber || '').trim().toUpperCase()}`,
     marginX + 2.5,
     bankTop + 19.6
   )
   doc.text(
-    `CORREO:${(order.providerEmail || '').trim()}`,
+    `CORREO:${(order.providerEmail || '').trim().toLowerCase()}`,
     marginX + 2.5,
     bankTop + 26.4
   )
@@ -273,7 +273,7 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10.5)
   doc.text(
-    `ARRENDATARIO: ${(order.tenantName || '').trim()}`,
+    `ARRENDATARIO: ${(order.tenantName || '').trim().toUpperCase()}`,
     marginX + 2.5,
     tenantTop + 6.5,
     { maxWidth: boxWidth - 5 }
@@ -288,7 +288,7 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   const obsTop = cursorY
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10.5)
-  const obsText = (order.observations || '').trim()
+  const obsText = (order.observations || '').trim().toUpperCase()
   if (obsText) {
     const obsLines = doc.splitTextToSize(`OBSERVACIONES: ${obsText}`, boxWidth - 5)
     doc.text(obsLines, marginX + 2.5, obsTop + 6.5)

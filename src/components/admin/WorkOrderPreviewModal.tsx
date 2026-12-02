@@ -79,7 +79,7 @@ export function WorkOrderPreviewModal({ order, onClose, onEdit }: WorkOrderPrevi
         <div className="flex-1 overflow-y-auto bg-zinc-200/80 dark:bg-zinc-900/90 p-4 sm:p-8 flex justify-center">
           <div className="bg-white text-black w-full max-w-[760px] shadow-xl p-6 sm:p-10 font-sans text-[13px] leading-snug">
             {/* Borde exterior grueso */}
-            <div className="border-[2px] border-black">
+            <div className="border-[2px] border-black uppercase">
               {/* 1. Encabezado */}
               <div className="border-b-[1.5px] border-black py-2 text-center font-bold text-[15px] tracking-wide">
                 ORDEN DE TRABAJO N°: {order.orderNumber}
@@ -162,7 +162,10 @@ export function WorkOrderPreviewModal({ order, onClose, onEdit }: WorkOrderPrevi
                 <div className="font-bold">DATOS BANCARIOS</div>
                 <div>{bankLine || '\u00A0'}</div>
                 <div>N° CUENTA:{order.accountNumber || ''}</div>
-                <div>CORREO:{order.providerEmail || ''}</div>
+                <div>
+                  CORREO:
+                  <span className="normal-case lowercase">{order.providerEmail || ''}</span>
+                </div>
               </div>
 
               {/* 7. Arrendatario */}

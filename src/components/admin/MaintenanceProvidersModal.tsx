@@ -183,9 +183,9 @@ export function MaintenanceProvidersModal({
                   <input
                     type="text"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setName(e.target.value.toUpperCase())}
                     placeholder="ej: TONY EDUARDO CHACON RINCON"
-                    className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl"
+                    className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl"
                     required
                   />
                 </div>
@@ -194,9 +194,9 @@ export function MaintenanceProvidersModal({
                   <input
                     type="text"
                     value={rut}
-                    onChange={(e) => setRut(e.target.value)}
+                    onChange={(e) => setRut(e.target.value.toUpperCase())}
                     placeholder="ej: 27 010 650-1"
-                    className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl"
+                    className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl"
                   />
                 </div>
                 <div className="space-y-1">
@@ -204,9 +204,9 @@ export function MaintenanceProvidersModal({
                   <input
                     type="text"
                     value={bankName}
-                    onChange={(e) => setBankName(e.target.value)}
+                    onChange={(e) => setBankName(e.target.value.toUpperCase())}
                     placeholder="ej: BANCO FALABELLA"
-                    className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl"
+                    className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl"
                   />
                 </div>
                 <div className="space-y-1">
@@ -214,9 +214,9 @@ export function MaintenanceProvidersModal({
                   <input
                     type="text"
                     value={accountType}
-                    onChange={(e) => setAccountType(e.target.value)}
+                    onChange={(e) => setAccountType(e.target.value.toUpperCase())}
                     placeholder="ej: CUENTA CORRIENTE"
-                    className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl"
+                    className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl"
                   />
                 </div>
                 <div className="space-y-1">
@@ -224,9 +224,9 @@ export function MaintenanceProvidersModal({
                   <input
                     type="text"
                     value={accountNumber}
-                    onChange={(e) => setAccountNumber(e.target.value)}
+                    onChange={(e) => setAccountNumber(e.target.value.toUpperCase())}
                     placeholder="ej: 1-584-231759-0"
-                    className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl"
+                    className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl"
                   />
                 </div>
                 <div className="space-y-1">
@@ -234,9 +234,9 @@ export function MaintenanceProvidersModal({
                   <input
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => setEmail(e.target.value.toLowerCase())}
                     placeholder="ej: tonyec72@gmail.com"
-                    className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl"
+                    className="w-full px-3 py-2 text-sm lowercase bg-background border border-border rounded-xl"
                   />
                 </div>
                 <div className="space-y-1">
@@ -254,9 +254,9 @@ export function MaintenanceProvidersModal({
                   <input
                     type="text"
                     value={specialty}
-                    onChange={(e) => setSpecialty(e.target.value)}
-                    placeholder="ej: Techumbre, Gasfitería, Pintura"
-                    className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl"
+                    onChange={(e) => setSpecialty(e.target.value.toUpperCase())}
+                    placeholder="ej: TECHUMBRE, GASFITERÍA, PINTURA"
+                    className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl"
                   />
                 </div>
               </div>

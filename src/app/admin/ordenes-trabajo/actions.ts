@@ -68,6 +68,18 @@ export interface MaintenanceProviderInput {
   specialty?: string | null
 }
 
+function cleanUpper(val: string | null | undefined): string | null {
+  if (val === null || val === undefined) return null
+  const trimmed = val.trim()
+  return trimmed.length > 0 ? trimmed.toUpperCase() : null
+}
+
+function cleanLower(val: string | null | undefined): string | null {
+  if (val === null || val === undefined) return null
+  const trimmed = val.trim()
+  return trimmed.length > 0 ? trimmed.toLowerCase() : null
+}
+
 function cleanStr(val: string | null | undefined): string | null {
   if (val === null || val === undefined) return null
   const trimmed = val.trim()
@@ -75,16 +87,16 @@ function cleanStr(val: string | null | undefined): string | null {
 }
 
 async function syncProviderFromOrder(input: WorkOrderInput) {
-  const name = cleanStr(input.providerName)
+  const name = cleanUpper(input.providerName)
   if (!input.saveProvider || !name) {
     return { providerId: input.providerId || null, savedProvider: null }
   }
 
-  const rut = cleanStr(input.providerRut)
-  const bankName = cleanStr(input.bankName)
-  const accountType = cleanStr(input.accountType)
-  const accountNumber = cleanStr(input.accountNumber)
-  const email = cleanStr(input.providerEmail)
+  const rut = cleanUpper(input.providerRut)
+  const bankName = cleanUpper(input.bankName)
+  const accountType = cleanUpper(input.accountType)
+  const accountNumber = cleanUpper(input.accountNumber)
+  const email = cleanLower(input.providerEmail)
 
   // Buscar proveedor existente por ID, RUT o nombre exacto (case-insensitive)
   let existing = null
@@ -134,9 +146,9 @@ export async function createWorkOrder(input: WorkOrderInput) {
   try {
     const session = await requireWorkOrderPermission('create')
 
-    const ownerName = (input.ownerName || '').trim()
-    const propertyName = (input.propertyName || '').trim()
-    const description = (input.description || '').trim()
+    const ownerName = (input.ownerName || '').trim().toUpperCase()
+    const propertyName = (input.propertyName || '').trim().toUpperCase()
+    const description = (input.description || '').trim().toUpperCase()
 
     if (!propertyName) {
       return { success: false, error: 'El campo PROPIEDAD es obligatorio.' }
@@ -184,24 +196,24 @@ export async function createWorkOrder(input: WorkOrderInput) {
         contractId: cleanStr(input.contractId),
         ownerName,
         propertyName,
-        unitLabel: (input.unitLabel || 'CASA').trim() || 'CASA',
-        unitNumber: cleanStr(input.unitNumber),
-        billedTo: cleanStr(input.billedTo),
-        billedToRut: cleanStr(input.billedToRut),
+        unitLabel: (input.unitLabel || 'CASA').trim().toUpperCase() || 'CASA',
+        unitNumber: cleanUpper(input.unitNumber),
+        billedTo: cleanUpper(input.billedTo),
+        billedToRut: cleanUpper(input.billedToRut),
         description,
         materialsCost,
         laborCost,
-        laborDetail: cleanStr(input.laborDetail),
+        laborDetail: cleanUpper(input.laborDetail),
         totalCost,
         providerId,
-        providerName: cleanStr(input.providerName),
-        providerRut: cleanStr(input.providerRut),
-        bankName: cleanStr(input.bankName),
-        accountType: cleanStr(input.accountType),
-        accountNumber: cleanStr(input.accountNumber),
-        providerEmail: cleanStr(input.providerEmail),
-        tenantName: cleanStr(input.tenantName),
-        observations: cleanStr(input.observations),
+        providerName: cleanUpper(input.providerName),
+        providerRut: cleanUpper(input.providerRut),
+        bankName: cleanUpper(input.bankName),
+        accountType: cleanUpper(input.accountType),
+        accountNumber: cleanUpper(input.accountNumber),
+        providerEmail: cleanLower(input.providerEmail),
+        tenantName: cleanUpper(input.tenantName),
+        observations: cleanUpper(input.observations),
         createdBy: session.email || session.name,
       },
     })
@@ -237,9 +249,9 @@ export async function updateWorkOrder(id: string, input: WorkOrderInput) {
       return { success: false, error: 'Orden de trabajo no encontrada.' }
     }
 
-    const ownerName = (input.ownerName || '').trim()
-    const propertyName = (input.propertyName || '').trim()
-    const description = (input.description || '').trim()
+    const ownerName = (input.ownerName || '').trim().toUpperCase()
+    const propertyName = (input.propertyName || '').trim().toUpperCase()
+    const description = (input.description || '').trim().toUpperCase()
 
     if (!propertyName) {
       return { success: false, error: 'El campo PROPIEDAD es obligatorio.' }
@@ -281,24 +293,24 @@ export async function updateWorkOrder(id: string, input: WorkOrderInput) {
         contractId: cleanStr(input.contractId),
         ownerName,
         propertyName,
-        unitLabel: (input.unitLabel || 'CASA').trim() || 'CASA',
-        unitNumber: cleanStr(input.unitNumber),
-        billedTo: cleanStr(input.billedTo),
-        billedToRut: cleanStr(input.billedToRut),
+        unitLabel: (input.unitLabel || 'CASA').trim().toUpperCase() || 'CASA',
+        unitNumber: cleanUpper(input.unitNumber),
+        billedTo: cleanUpper(input.billedTo),
+        billedToRut: cleanUpper(input.billedToRut),
         description,
         materialsCost,
         laborCost,
-        laborDetail: cleanStr(input.laborDetail),
+        laborDetail: cleanUpper(input.laborDetail),
         totalCost,
         providerId,
-        providerName: cleanStr(input.providerName),
-        providerRut: cleanStr(input.providerRut),
-        bankName: cleanStr(input.bankName),
-        accountType: cleanStr(input.accountType),
-        accountNumber: cleanStr(input.accountNumber),
-        providerEmail: cleanStr(input.providerEmail),
-        tenantName: cleanStr(input.tenantName),
-        observations: cleanStr(input.observations),
+        providerName: cleanUpper(input.providerName),
+        providerRut: cleanUpper(input.providerRut),
+        bankName: cleanUpper(input.bankName),
+        accountType: cleanUpper(input.accountType),
+        accountNumber: cleanUpper(input.accountNumber),
+        providerEmail: cleanLower(input.providerEmail),
+        tenantName: cleanUpper(input.tenantName),
+        observations: cleanUpper(input.observations),
       },
     })
 
@@ -372,20 +384,20 @@ export async function upsertMaintenanceProvider(input: MaintenanceProviderInput)
   try {
     await requireWorkOrderPermission(input.id ? 'edit' : 'create')
 
-    const name = (input.name || '').trim()
+    const name = (input.name || '').trim().toUpperCase()
     if (!name) {
       return { success: false, error: 'El nombre del maestro/contratista es obligatorio.' }
     }
 
     const payload = {
       name,
-      rut: cleanStr(input.rut),
-      bankName: cleanStr(input.bankName),
-      accountType: cleanStr(input.accountType),
-      accountNumber: cleanStr(input.accountNumber),
-      email: cleanStr(input.email),
+      rut: cleanUpper(input.rut),
+      bankName: cleanUpper(input.bankName),
+      accountType: cleanUpper(input.accountType),
+      accountNumber: cleanUpper(input.accountNumber),
+      email: cleanLower(input.email),
       phone: cleanStr(input.phone),
-      specialty: cleanStr(input.specialty),
+      specialty: cleanUpper(input.specialty),
     }
 
     const provider = input.id

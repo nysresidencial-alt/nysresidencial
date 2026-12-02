@@ -172,6 +172,20 @@ function isPlaceholderTenant(name: string | null | undefined): boolean {
   )
 }
 
+function parseMoneyInput(val: string | number | null | undefined): number {
+  if (typeof val === 'number') return Math.max(0, Math.round(val))
+  if (!val) return 0
+  const digits = String(val).replace(/\D/g, '')
+  if (!digits) return 0
+  return parseInt(digits, 10) || 0
+}
+
+function formatMoneyInput(val: number | string | null | undefined): string {
+  const num = parseMoneyInput(val)
+  if (!num) return ''
+  return num.toLocaleString('es-CL')
+}
+
 export function WorkOrderFormModal({
   mode,
   initialOrder,
@@ -200,23 +214,23 @@ export function WorkOrderFormModal({
   )
 
   const [contractId, setContractId] = useState<string | null>(initialOrder?.contractId || null)
-  const [ownerName, setOwnerName] = useState<string>(initialOrder?.ownerName || '')
-  const [propertyName, setPropertyName] = useState<string>(initialOrder?.propertyName || '')
-  const [unitLabel, setUnitLabel] = useState<string>(initialOrder?.unitLabel || 'CASA')
-  const [unitNumber, setUnitNumber] = useState<string>(initialOrder?.unitNumber || '')
-  const [billedTo, setBilledTo] = useState<string>(initialOrder?.billedTo || '')
-  const [billedToRut, setBilledToRut] = useState<string>(initialOrder?.billedToRut || '')
+  const [ownerName, setOwnerName] = useState<string>((initialOrder?.ownerName || '').toUpperCase())
+  const [propertyName, setPropertyName] = useState<string>((initialOrder?.propertyName || '').toUpperCase())
+  const [unitLabel, setUnitLabel] = useState<string>((initialOrder?.unitLabel || 'CASA').toUpperCase())
+  const [unitNumber, setUnitNumber] = useState<string>((initialOrder?.unitNumber || '').toUpperCase())
+  const [billedTo, setBilledTo] = useState<string>((initialOrder?.billedTo || '').toUpperCase())
+  const [billedToRut, setBilledToRut] = useState<string>((initialOrder?.billedToRut || '').toUpperCase())
 
-  const [description, setDescription] = useState<string>(initialOrder?.description || '')
+  const [description, setDescription] = useState<string>((initialOrder?.description || '').toUpperCase())
   const [materialsCost, setMaterialsCost] = useState<string>(
-    initialOrder ? String(Math.round(initialOrder.materialsCost || 0)) : '0'
+    initialOrder ? formatMoneyInput(initialOrder.materialsCost) : ''
   )
   const [laborCost, setLaborCost] = useState<string>(
-    initialOrder ? String(Math.round(initialOrder.laborCost || 0)) : '0'
+    initialOrder ? formatMoneyInput(initialOrder.laborCost) : ''
   )
-  const [laborDetail, setLaborDetail] = useState<string>(initialOrder?.laborDetail || '')
+  const [laborDetail, setLaborDetail] = useState<string>((initialOrder?.laborDetail || '').toUpperCase())
   const [totalCost, setTotalCost] = useState<string>(
-    initialOrder ? String(Math.round(initialOrder.totalCost || 0)) : '0'
+    initialOrder ? formatMoneyInput(initialOrder.totalCost) : ''
   )
   const [isTotalManual, setIsTotalManual] = useState<boolean>(() => {
     if (!initialOrder) return false
@@ -225,16 +239,16 @@ export function WorkOrderFormModal({
   })
 
   const [providerId, setProviderId] = useState<string | null>(initialOrder?.providerId || null)
-  const [providerName, setProviderName] = useState<string>(initialOrder?.providerName || '')
-  const [providerRut, setProviderRut] = useState<string>(initialOrder?.providerRut || '')
-  const [bankName, setBankName] = useState<string>(initialOrder?.bankName || '')
-  const [accountType, setAccountType] = useState<string>(initialOrder?.accountType || '')
-  const [accountNumber, setAccountNumber] = useState<string>(initialOrder?.accountNumber || '')
-  const [providerEmail, setProviderEmail] = useState<string>(initialOrder?.providerEmail || '')
+  const [providerName, setProviderName] = useState<string>((initialOrder?.providerName || '').toUpperCase())
+  const [providerRut, setProviderRut] = useState<string>((initialOrder?.providerRut || '').toUpperCase())
+  const [bankName, setBankName] = useState<string>((initialOrder?.bankName || '').toUpperCase())
+  const [accountType, setAccountType] = useState<string>((initialOrder?.accountType || '').toUpperCase())
+  const [accountNumber, setAccountNumber] = useState<string>((initialOrder?.accountNumber || '').toUpperCase())
+  const [providerEmail, setProviderEmail] = useState<string>((initialOrder?.providerEmail || '').toLowerCase())
   const [saveProvider, setSaveProvider] = useState<boolean>(true)
 
-  const [tenantName, setTenantName] = useState<string>(initialOrder?.tenantName || '')
-  const [observations, setObservations] = useState<string>(initialOrder?.observations || '')
+  const [tenantName, setTenantName] = useState<string>((initialOrder?.tenantName || '').toUpperCase())
+  const [observations, setObservations] = useState<string>((initialOrder?.observations || '').toUpperCase())
 
   // Búsqueda inteligente de propiedades desde BD
   const [propertySearch, setPropertySearch] = useState<string>('')
@@ -245,8 +259,7 @@ export function WorkOrderFormModal({
   const [showBillingDropdown, setShowBillingDropdown] = useState<boolean>(false)
   const billingDropdownRef = useRef<HTMLDivElement | null>(null)
 
-  // Búsqueda / selector de Maestros guardados
-  const [providerSearch, setProviderSearch] = useState<string>('')
+  // Autocompletado inline en el campo TRABAJO REALIZADO POR
   const [showProviderDropdown, setShowProviderDropdown] = useState<boolean>(false)
   const providerDropdownRef = useRef<HTMLDivElement | null>(null)
 
@@ -271,34 +284,35 @@ export function WorkOrderFormModal({
   }, [])
 
   // Autocalcular TOTAL al modificar materiales o mano de obra (si no está en modo manual)
-  const parsedMaterials = Math.round(parseFloat(materialsCost) || 0)
-  const parsedLabor = Math.round(parseFloat(laborCost) || 0)
+  const parsedMaterials = parseMoneyInput(materialsCost)
+  const parsedLabor = parseMoneyInput(laborCost)
+  const parsedTotal = parseMoneyInput(totalCost)
   const autoSumTotal = parsedMaterials + parsedLabor
 
   function handleMaterialsChange(val: string) {
-    setMaterialsCost(val)
+    const num = parseMoneyInput(val)
+    setMaterialsCost(formatMoneyInput(num))
     if (!isTotalManual) {
-      const sum = Math.round((parseFloat(val) || 0) + (parseFloat(laborCost) || 0))
-      setTotalCost(String(sum))
+      setTotalCost(formatMoneyInput(num + parsedLabor))
     }
   }
 
   function handleLaborChange(val: string) {
-    setLaborCost(val)
+    const num = parseMoneyInput(val)
+    setLaborCost(formatMoneyInput(num))
     if (!isTotalManual) {
-      const sum = Math.round((parseFloat(materialsCost) || 0) + (parseFloat(val) || 0))
-      setTotalCost(String(sum))
+      setTotalCost(formatMoneyInput(parsedMaterials + num))
     }
   }
 
   function handleTotalChange(val: string) {
-    setTotalCost(val)
-    const numeric = Math.round(parseFloat(val) || 0)
-    setIsTotalManual(numeric !== autoSumTotal)
+    const num = parseMoneyInput(val)
+    setTotalCost(formatMoneyInput(num))
+    setIsTotalManual(num !== autoSumTotal)
   }
 
   function handleResetTotalToAuto() {
-    setTotalCost(String(autoSumTotal))
+    setTotalCost(formatMoneyInput(autoSumTotal))
     setIsTotalManual(false)
   }
 
@@ -360,16 +374,18 @@ export function WorkOrderFormModal({
   }, [billingOptions, billedTo])
 
   const filteredProviders = useMemo(() => {
-    const q = providerSearch.trim().toLowerCase()
-    if (!q) return providers
-    return providers.filter((p) => {
-      const haystack = [p.name, p.rut, p.bankName, p.specialty, p.email]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(q)
-    })
-  }, [providers, providerSearch])
+    const q = providerName.trim().toLowerCase()
+    if (!q) return providers.slice(0, 10)
+    return providers
+      .filter((p) => {
+        const haystack = [p.name, p.rut, p.bankName, p.specialty, p.email]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        return haystack.includes(q)
+      })
+      .slice(0, 10)
+  }, [providers, providerName])
 
   // Aplicar sugerencia de propiedad de la BD
   function handleSelectContract(c: ContractSuggestion) {
@@ -405,13 +421,12 @@ export function WorkOrderFormModal({
   // Aplicar sugerencia de maestro guardado
   function handleSelectProvider(p: MaintenanceProviderItem) {
     setProviderId(p.id)
-    setProviderName(p.name)
-    setProviderRut(p.rut || '')
-    setBankName(p.bankName || '')
-    setAccountType(p.accountType || '')
-    setAccountNumber(p.accountNumber || '')
-    setProviderEmail(p.email || '')
-    setProviderSearch(p.name)
+    setProviderName((p.name || '').toUpperCase())
+    setProviderRut((p.rut || '').toUpperCase())
+    setBankName((p.bankName || '').toUpperCase())
+    setAccountType((p.accountType || '').toUpperCase())
+    setAccountNumber((p.accountNumber || '').toUpperCase())
+    setProviderEmail((p.email || '').toLowerCase())
     setShowProviderDropdown(false)
   }
 
@@ -433,26 +448,26 @@ export function WorkOrderFormModal({
       startDate: startDate || null,
       endDate: endDate || null,
       contractId,
-      ownerName: ownerName.trim(),
-      propertyName: propertyName.trim(),
-      unitLabel: unitLabel.trim() || 'CASA',
-      unitNumber: unitNumber.trim() || null,
-      billedTo: billedTo.trim() || null,
-      billedToRut: billedToRut.trim() || null,
-      description: description.trim(),
+      ownerName: ownerName.trim().toUpperCase(),
+      propertyName: propertyName.trim().toUpperCase(),
+      unitLabel: unitLabel.trim().toUpperCase() || 'CASA',
+      unitNumber: unitNumber.trim().toUpperCase() || null,
+      billedTo: billedTo.trim().toUpperCase() || null,
+      billedToRut: billedToRut.trim().toUpperCase() || null,
+      description: description.trim().toUpperCase(),
       materialsCost: parsedMaterials,
       laborCost: parsedLabor,
-      laborDetail: laborDetail.trim() || null,
-      totalCost: Math.round(parseFloat(totalCost) || 0),
+      laborDetail: laborDetail.trim().toUpperCase() || null,
+      totalCost: parsedTotal,
       providerId,
-      providerName: providerName.trim() || null,
-      providerRut: providerRut.trim() || null,
-      bankName: bankName.trim() || null,
-      accountType: accountType.trim() || null,
-      accountNumber: accountNumber.trim() || null,
-      providerEmail: providerEmail.trim() || null,
-      tenantName: tenantName.trim() || null,
-      observations: observations.trim() || null,
+      providerName: providerName.trim().toUpperCase() || null,
+      providerRut: providerRut.trim().toUpperCase() || null,
+      bankName: bankName.trim().toUpperCase() || null,
+      accountType: accountType.trim().toUpperCase() || null,
+      accountNumber: accountNumber.trim().toUpperCase() || null,
+      providerEmail: providerEmail.trim().toLowerCase() || null,
+      tenantName: tenantName.trim().toUpperCase() || null,
+      observations: observations.trim().toUpperCase() || null,
       saveProvider,
     }
 
@@ -640,9 +655,9 @@ export function WorkOrderFormModal({
                   type="text"
                   list="owners-datalist"
                   value={ownerName}
-                  onChange={(e) => setOwnerName(e.target.value)}
+                  onChange={(e) => setOwnerName(e.target.value.toUpperCase())}
                   placeholder="ej: ANA MARIA BUSTOS"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 <datalist id="owners-datalist">
                   {propertyOwners.map((o) => (
@@ -656,9 +671,9 @@ export function WorkOrderFormModal({
                 <input
                   type="text"
                   value={propertyName}
-                  onChange={(e) => setPropertyName(e.target.value)}
+                  onChange={(e) => setPropertyName(e.target.value.toUpperCase())}
                   placeholder="ej: VILLA LOS CONDORES / AMALFI"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
             </div>
@@ -670,9 +685,9 @@ export function WorkOrderFormModal({
                   type="text"
                   list="unit-labels-datalist"
                   value={unitLabel}
-                  onChange={(e) => setUnitLabel(e.target.value)}
+                  onChange={(e) => setUnitLabel(e.target.value.toUpperCase())}
                   placeholder="CASA / DEPTO"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 <datalist id="unit-labels-datalist">
                   {UNIT_LABELS.map((lbl) => (
@@ -688,9 +703,9 @@ export function WorkOrderFormModal({
                 <input
                   type="text"
                   value={unitNumber}
-                  onChange={(e) => setUnitNumber(e.target.value)}
+                  onChange={(e) => setUnitNumber(e.target.value.toUpperCase())}
                   placeholder="ej: 795 / E-502"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
@@ -701,11 +716,11 @@ export function WorkOrderFormModal({
                   value={billedTo}
                   onFocus={() => setShowBillingDropdown(true)}
                   onChange={(e) => {
-                    setBilledTo(e.target.value)
+                    setBilledTo(e.target.value.toUpperCase())
                     setShowBillingDropdown(true)
                   }}
                   placeholder="ej: SUNRISE LIMITADA"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 {showBillingDropdown && filteredBillingOptions.length > 0 && (
                   <div className="absolute left-0 right-0 mt-1 bg-popover border border-border rounded-xl shadow-xl z-30 max-h-48 overflow-y-auto divide-y divide-border/50">
@@ -714,8 +729,8 @@ export function WorkOrderFormModal({
                         key={`${opt.label}-${idx}`}
                         type="button"
                         onClick={() => {
-                          setBilledTo(opt.label)
-                          if (opt.rut) setBilledToRut(opt.rut)
+                          setBilledTo(opt.label.toUpperCase())
+                          if (opt.rut) setBilledToRut(opt.rut.toUpperCase())
                           setShowBillingDropdown(false)
                         }}
                         className="w-full text-left px-3 py-2 hover:bg-muted/60 text-xs flex items-center justify-between gap-2 cursor-pointer"
@@ -737,9 +752,9 @@ export function WorkOrderFormModal({
                 <input
                   type="text"
                   value={billedToRut}
-                  onChange={(e) => setBilledToRut(e.target.value)}
+                  onChange={(e) => setBilledToRut(e.target.value.toUpperCase())}
                   placeholder="76727136-0"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
             </div>
@@ -771,33 +786,45 @@ export function WorkOrderFormModal({
               <textarea
                 rows={3}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => setDescription(e.target.value.toUpperCase())}
                 placeholder="ej: CAMBIO Y REPARACION DE TECHUMBRE Y CANALETAS."
-                className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+                className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
               <div className="sm:col-span-3 space-y-1.5">
                 <label className="text-xs font-semibold text-foreground">MATERIALES ($)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={materialsCost}
-                  onChange={(e) => handleMaterialsChange(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-semibold bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">
+                    $
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={materialsCost}
+                    onChange={(e) => handleMaterialsChange(e.target.value)}
+                    placeholder="0"
+                    className="w-full pl-7 pr-3 py-2 text-sm font-semibold tabular-nums bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
               </div>
 
               <div className="sm:col-span-3 space-y-1.5">
                 <label className="text-xs font-semibold text-foreground">MANO DE OBRA ($)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={laborCost}
-                  onChange={(e) => handleLaborChange(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-semibold bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">
+                    $
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={laborCost}
+                    onChange={(e) => handleLaborChange(e.target.value)}
+                    placeholder="0"
+                    className="w-full pl-7 pr-3 py-2 text-sm font-semibold tabular-nums bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
               </div>
 
               <div className="sm:col-span-3 space-y-1.5">
@@ -807,9 +834,9 @@ export function WorkOrderFormModal({
                 <input
                   type="text"
                   value={laborDetail}
-                  onChange={(e) => setLaborDetail(e.target.value)}
+                  onChange={(e) => setLaborDetail(e.target.value.toUpperCase())}
                   placeholder="ej: $10.000 X M²"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 {laborDetail.trim() && (
                   <p className="text-[11px] text-muted-foreground">
@@ -827,13 +854,19 @@ export function WorkOrderFormModal({
                     <span className="text-[10px] font-medium text-muted-foreground">Auto</span>
                   )}
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={totalCost}
-                  onChange={(e) => handleTotalChange(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-black bg-primary/10 border border-primary/30 rounded-xl text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-black text-primary select-none">
+                    $
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={totalCost}
+                    onChange={(e) => handleTotalChange(e.target.value)}
+                    placeholder="0"
+                    className="w-full pl-7 pr-3 py-2 text-sm font-black tabular-nums bg-primary/10 border border-primary/30 rounded-xl text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -847,57 +880,67 @@ export function WorkOrderFormModal({
                   3. Maestro / Contratista y Datos Bancarios
                 </span>
               </div>
-
               {providers.length > 0 && (
-                <div ref={providerDropdownRef} className="relative w-full sm:w-72">
-                  <UserCheck className="w-3.5 h-3.5 text-primary absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={providerSearch}
-                    onFocus={() => setShowProviderDropdown(true)}
-                    onChange={(e) => {
-                      setProviderSearch(e.target.value)
-                      setShowProviderDropdown(true)
-                    }}
-                    placeholder={`Elegir maestro guardado (${providers.length})...`}
-                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-background border border-primary/30 rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                  {showProviderDropdown && filteredProviders.length > 0 && (
-                    <div className="absolute right-0 left-0 mt-1 bg-popover border border-border rounded-xl shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-border/50">
-                      {filteredProviders.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => handleSelectProvider(p)}
-                          className="w-full text-left px-3 py-2 hover:bg-muted/60 transition-colors cursor-pointer"
-                        >
-                          <div className="text-xs font-bold text-foreground truncate">{p.name}</div>
-                          <div className="text-[11px] text-muted-foreground truncate">
-                            {[p.rut, p.bankName, p.accountNumber].filter(Boolean).join(' · ')}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <UserCheck className="w-3.5 h-3.5 text-primary" />
+                  Escribe en &quot;TRABAJO REALIZADO POR&quot; para ver sugerencias ({providers.length} guardados)
+                </span>
               )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-              <div className="sm:col-span-8 space-y-1.5">
+              <div ref={providerDropdownRef} className="sm:col-span-8 space-y-1.5 relative">
                 <label className="text-xs font-semibold text-foreground">
                   TRABAJO REALIZADO POR
                 </label>
                 <input
                   type="text"
                   value={providerName}
+                  onFocus={() => {
+                    if (providers.length > 0) setShowProviderDropdown(true)
+                  }}
                   onChange={(e) => {
-                    setProviderName(e.target.value)
+                    setProviderName(e.target.value.toUpperCase())
                     if (providerId) setProviderId(null)
+                    if (providers.length > 0) setShowProviderDropdown(true)
                   }}
                   placeholder="ej: TONY EDUARDO CHACON RINCON"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
+                {showProviderDropdown && filteredProviders.length > 0 && (
+                  <div className="absolute left-0 right-0 mt-1 bg-popover border border-border rounded-xl shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-border/50">
+                    <div className="px-3 py-1.5 bg-muted/40 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                      <span>Maestros guardados (clic para autocompletar)</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowProviderDropdown(false)}
+                        className="text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        Cerrar
+                      </button>
+                    </div>
+                    {filteredProviders.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectProvider(p)}
+                        className="w-full text-left px-3.5 py-2.5 hover:bg-muted/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-foreground truncate uppercase">
+                            {p.name}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground truncate">
+                            {[p.rut, p.bankName, p.accountNumber].filter(Boolean).join(' · ')}
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
+                          Usar
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="sm:col-span-4 space-y-1.5">
@@ -905,9 +948,9 @@ export function WorkOrderFormModal({
                 <input
                   type="text"
                   value={providerRut}
-                  onChange={(e) => setProviderRut(e.target.value)}
+                  onChange={(e) => setProviderRut(e.target.value.toUpperCase())}
                   placeholder="ej: 27 010 650-1"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
             </div>
@@ -919,9 +962,9 @@ export function WorkOrderFormModal({
                   type="text"
                   list="banks-datalist"
                   value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
+                  onChange={(e) => setBankName(e.target.value.toUpperCase())}
                   placeholder="ej: BANCO FALABELLA"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 <datalist id="banks-datalist">
                   {CHILEAN_BANKS.map((b) => (
@@ -936,9 +979,9 @@ export function WorkOrderFormModal({
                   type="text"
                   list="account-types-datalist"
                   value={accountType}
-                  onChange={(e) => setAccountType(e.target.value)}
+                  onChange={(e) => setAccountType(e.target.value.toUpperCase())}
                   placeholder="ej: CUENTA CORRIENTE"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
                 <datalist id="account-types-datalist">
                   {ACCOUNT_TYPES.map((t) => (
@@ -952,9 +995,9 @@ export function WorkOrderFormModal({
                 <input
                   type="text"
                   value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value)}
+                  onChange={(e) => setAccountNumber(e.target.value.toUpperCase())}
                   placeholder="ej: 1-584-231759-0"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
 
@@ -963,9 +1006,9 @@ export function WorkOrderFormModal({
                 <input
                   type="email"
                   value={providerEmail}
-                  onChange={(e) => setProviderEmail(e.target.value)}
+                  onChange={(e) => setProviderEmail(e.target.value.toLowerCase())}
                   placeholder="ej: tonyec72@gmail.com"
-                  className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  className="w-full px-3 py-2 text-sm lowercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
             </div>
@@ -994,9 +1037,9 @@ export function WorkOrderFormModal({
               <input
                 type="text"
                 value={tenantName}
-                onChange={(e) => setTenantName(e.target.value)}
+                onChange={(e) => setTenantName(e.target.value.toUpperCase())}
                 placeholder="ej: SYLVIA RODRIGUEZ"
-                className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
 
@@ -1005,9 +1048,9 @@ export function WorkOrderFormModal({
               <textarea
                 rows={2}
                 value={observations}
-                onChange={(e) => setObservations(e.target.value)}
+                onChange={(e) => setObservations(e.target.value.toUpperCase())}
                 placeholder="Notas adicionales, garantías, indicaciones de acceso..."
-                className="w-full px-3 py-2 text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+                className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
               />
             </div>
           </div>
@@ -1018,7 +1061,7 @@ export function WorkOrderFormModal({
           <div className="text-xs text-muted-foreground">
             Total Orden:{' '}
             <span className="text-sm font-black text-foreground">
-              {formatWorkOrderMoney(parseFloat(totalCost) || 0)}
+              {formatWorkOrderMoney(parsedTotal)}
             </span>
           </div>
 
