@@ -3,6 +3,7 @@
 import prisma from '@/lib/db'
 import { revalidatePath } from 'next/cache'
 import { getAdminSession, hasPermission } from '@/lib/admin-auth'
+import { WorkOrderTask } from '@/lib/work-order-pdf'
 
 async function requireWorkOrderPermission(action: 'view' | 'create' | 'edit' | 'delete') {
   const session = await getAdminSession()
@@ -40,6 +41,7 @@ export interface WorkOrderInput {
   billedTo?: string | null
   billedToRut?: string | null
   description: string
+  tasks?: WorkOrderTask[] | null
   materialsCost?: number
   laborCost?: number
   laborDetail?: string | null
@@ -84,6 +86,83 @@ function cleanStr(val: string | null | undefined): string | null {
   if (val === null || val === undefined) return null
   const trimmed = val.trim()
   return trimmed.length > 0 ? trimmed : null
+}
+
+function normalizeTasks(input: WorkOrderInput): {
+  tasks: WorkOrderTask[]
+  description: string
+  materialsCost: number
+  laborCost: number
+  laborDetail: string | null
+  totalCost: number
+} {
+  if (Array.isArray(input.tasks) && input.tasks.length > 0) {
+    const cleaned: WorkOrderTask[] = input.tasks
+      .map((t) => {
+        const mat = Math.round(Number(t.materialsCost) || 0)
+        const lab = Math.round(Number(t.laborCost) || 0)
+        const sub =
+          t.subtotal !== undefined && t.subtotal !== null && !isNaN(Number(t.subtotal))
+            ? Math.round(Number(t.subtotal))
+            : mat + lab
+        return {
+          description: (t.description || '').trim().toUpperCase(),
+          materialsCost: mat,
+          laborCost: lab,
+          laborDetail: cleanUpper(t.laborDetail),
+          subtotal: sub,
+        }
+      })
+      .filter((t) => t.description.length > 0 || t.materialsCost > 0 || t.laborCost > 0)
+
+    if (cleaned.length > 0) {
+      const sumMat = cleaned.reduce((s, t) => s + t.materialsCost, 0)
+      const sumLab = cleaned.reduce((s, t) => s + t.laborCost, 0)
+      const sumSub = cleaned.reduce((s, t) => s + (t.subtotal ?? t.materialsCost + t.laborCost), 0)
+      const joinedDesc =
+        cleaned.length === 1
+          ? cleaned[0].description
+          : cleaned.map((t, i) => `${i + 1}. ${t.description}`).join('\n')
+      const totalCost =
+        input.totalCost !== undefined && input.totalCost !== null && !isNaN(Number(input.totalCost))
+          ? Math.round(Number(input.totalCost))
+          : sumSub
+      return {
+        tasks: cleaned,
+        description: joinedDesc,
+        materialsCost: sumMat,
+        laborCost: sumLab,
+        laborDetail: cleaned[0].laborDetail,
+        totalCost,
+      }
+    }
+  }
+
+  const description = (input.description || '').trim().toUpperCase()
+  const materialsCost = Math.round(Number(input.materialsCost) || 0)
+  const laborCost = Math.round(Number(input.laborCost) || 0)
+  const laborDetail = cleanUpper(input.laborDetail)
+  const totalCost =
+    input.totalCost !== undefined && input.totalCost !== null && !isNaN(Number(input.totalCost))
+      ? Math.round(Number(input.totalCost))
+      : materialsCost + laborCost
+
+  return {
+    tasks: [
+      {
+        description,
+        materialsCost,
+        laborCost,
+        laborDetail,
+        subtotal: totalCost,
+      },
+    ],
+    description,
+    materialsCost,
+    laborCost,
+    laborDetail,
+    totalCost,
+  }
 }
 
 async function syncProviderFromOrder(input: WorkOrderInput) {
@@ -148,13 +227,13 @@ export async function createWorkOrder(input: WorkOrderInput) {
 
     const ownerName = (input.ownerName || '').trim().toUpperCase()
     const propertyName = (input.propertyName || '').trim().toUpperCase()
-    const description = (input.description || '').trim().toUpperCase()
+    const normalized = normalizeTasks(input)
 
     if (!propertyName) {
       return { success: false, error: 'El campo PROPIEDAD es obligatorio.' }
     }
-    if (!description) {
-      return { success: false, error: 'El campo DESCRIPCIÓN es obligatorio.' }
+    if (!normalized.description) {
+      return { success: false, error: 'Debes indicar al menos una DESCRIPCIÓN de tarea.' }
     }
 
     // Calcular correlativo si no viene o validar que no esté repetido
@@ -178,13 +257,6 @@ export async function createWorkOrder(input: WorkOrderInput) {
       }
     }
 
-    const materialsCost = Math.round(Number(input.materialsCost) || 0)
-    const laborCost = Math.round(Number(input.laborCost) || 0)
-    const totalCost =
-      input.totalCost !== undefined && input.totalCost !== null && !isNaN(Number(input.totalCost))
-        ? Math.round(Number(input.totalCost))
-        : materialsCost + laborCost
-
     const { providerId, savedProvider } = await syncProviderFromOrder(input)
 
     const order = await prisma.workOrder.create({
@@ -200,11 +272,12 @@ export async function createWorkOrder(input: WorkOrderInput) {
         unitNumber: cleanUpper(input.unitNumber),
         billedTo: cleanUpper(input.billedTo),
         billedToRut: cleanUpper(input.billedToRut),
-        description,
-        materialsCost,
-        laborCost,
-        laborDetail: cleanUpper(input.laborDetail),
-        totalCost,
+        description: normalized.description,
+        tasks: normalized.tasks as any,
+        materialsCost: normalized.materialsCost,
+        laborCost: normalized.laborCost,
+        laborDetail: normalized.laborDetail,
+        totalCost: normalized.totalCost,
         providerId,
         providerName: cleanUpper(input.providerName),
         providerRut: cleanUpper(input.providerRut),
@@ -223,6 +296,7 @@ export async function createWorkOrder(input: WorkOrderInput) {
       success: true,
       order: {
         ...order,
+        tasks: (Array.isArray(order.tasks) ? order.tasks : normalized.tasks) as WorkOrderTask[],
         createdAt: order.createdAt.toISOString(),
         updatedAt: order.updatedAt.toISOString(),
       },
@@ -251,13 +325,13 @@ export async function updateWorkOrder(id: string, input: WorkOrderInput) {
 
     const ownerName = (input.ownerName || '').trim().toUpperCase()
     const propertyName = (input.propertyName || '').trim().toUpperCase()
-    const description = (input.description || '').trim().toUpperCase()
+    const normalized = normalizeTasks(input)
 
     if (!propertyName) {
       return { success: false, error: 'El campo PROPIEDAD es obligatorio.' }
     }
-    if (!description) {
-      return { success: false, error: 'El campo DESCRIPCIÓN es obligatorio.' }
+    if (!normalized.description) {
+      return { success: false, error: 'Debes indicar al menos una DESCRIPCIÓN de tarea.' }
     }
 
     const orderNumber = Number(input.orderNumber) || existing.orderNumber
@@ -273,13 +347,6 @@ export async function updateWorkOrder(id: string, input: WorkOrderInput) {
         }
       }
     }
-
-    const materialsCost = Math.round(Number(input.materialsCost) || 0)
-    const laborCost = Math.round(Number(input.laborCost) || 0)
-    const totalCost =
-      input.totalCost !== undefined && input.totalCost !== null && !isNaN(Number(input.totalCost))
-        ? Math.round(Number(input.totalCost))
-        : materialsCost + laborCost
 
     const { providerId, savedProvider } = await syncProviderFromOrder(input)
 
@@ -297,11 +364,12 @@ export async function updateWorkOrder(id: string, input: WorkOrderInput) {
         unitNumber: cleanUpper(input.unitNumber),
         billedTo: cleanUpper(input.billedTo),
         billedToRut: cleanUpper(input.billedToRut),
-        description,
-        materialsCost,
-        laborCost,
-        laborDetail: cleanUpper(input.laborDetail),
-        totalCost,
+        description: normalized.description,
+        tasks: normalized.tasks as any,
+        materialsCost: normalized.materialsCost,
+        laborCost: normalized.laborCost,
+        laborDetail: normalized.laborDetail,
+        totalCost: normalized.totalCost,
         providerId,
         providerName: cleanUpper(input.providerName),
         providerRut: cleanUpper(input.providerRut),
@@ -319,6 +387,7 @@ export async function updateWorkOrder(id: string, input: WorkOrderInput) {
       success: true,
       order: {
         ...order,
+        tasks: (Array.isArray(order.tasks) ? order.tasks : normalized.tasks) as WorkOrderTask[],
         createdAt: order.createdAt.toISOString(),
         updatedAt: order.updatedAt.toISOString(),
       },

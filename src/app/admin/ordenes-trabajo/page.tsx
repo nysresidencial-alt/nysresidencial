@@ -1,6 +1,7 @@
 import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { WorkOrdersManager } from '@/components/admin/WorkOrdersManager'
+import { resolveWorkOrderTasks } from '@/lib/work-order-pdf'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,6 +69,7 @@ export default async function OrdenesTrabajoPage() {
 
   const serializedOrders = workOrders.map((o) => ({
     ...o,
+    tasks: resolveWorkOrderTasks(o),
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
   }))

@@ -15,9 +15,17 @@ import {
   Sparkles,
   Check,
   Wrench,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import { createWorkOrder, updateWorkOrder, WorkOrderInput } from '@/app/admin/ordenes-trabajo/actions'
-import { downloadWorkOrderPdf, formatWorkOrderMoney, formatLaborDetail } from '@/lib/work-order-pdf'
+import {
+  downloadWorkOrderPdf,
+  formatWorkOrderMoney,
+  formatLaborDetail,
+  resolveWorkOrderTasks,
+  WorkOrderTask,
+} from '@/lib/work-order-pdf'
 
 export interface ContractSuggestion {
   id: string
@@ -84,6 +92,7 @@ export interface WorkOrderItem {
   billedTo: string | null
   billedToRut: string | null
   description: string
+  tasks?: WorkOrderTask[] | null
   materialsCost: number
   laborCost: number
   laborDetail: string | null
@@ -186,6 +195,28 @@ function formatMoneyInput(val: number | string | null | undefined): string {
   return num.toLocaleString('es-CL')
 }
 
+interface TaskDraft {
+  uid: string
+  description: string
+  materialsCost: string
+  laborCost: string
+  laborDetail: string
+  subtotal: string
+  isSubtotalManual: boolean
+}
+
+function makeEmptyTask(): TaskDraft {
+  return {
+    uid: `t_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    description: '',
+    materialsCost: '',
+    laborCost: '',
+    laborDetail: '',
+    subtotal: '',
+    isSubtotalManual: false,
+  }
+}
+
 export function WorkOrderFormModal({
   mode,
   initialOrder,
@@ -221,20 +252,37 @@ export function WorkOrderFormModal({
   const [billedTo, setBilledTo] = useState<string>((initialOrder?.billedTo || '').toUpperCase())
   const [billedToRut, setBilledToRut] = useState<string>((initialOrder?.billedToRut || '').toUpperCase())
 
-  const [description, setDescription] = useState<string>((initialOrder?.description || '').toUpperCase())
-  const [materialsCost, setMaterialsCost] = useState<string>(
-    initialOrder ? formatMoneyInput(initialOrder.materialsCost) : ''
-  )
-  const [laborCost, setLaborCost] = useState<string>(
-    initialOrder ? formatMoneyInput(initialOrder.laborCost) : ''
-  )
-  const [laborDetail, setLaborDetail] = useState<string>((initialOrder?.laborDetail || '').toUpperCase())
+  const [tasks, setTasks] = useState<TaskDraft[]>(() => {
+    if (initialOrder) {
+      const resolved = resolveWorkOrderTasks(initialOrder)
+      return resolved.map((t, idx) => {
+        const expected = Math.round((t.materialsCost || 0) + (t.laborCost || 0))
+        const sub = t.subtotal !== undefined ? Math.round(t.subtotal) : expected
+        return {
+          uid: `init_${idx}_${Date.now()}`,
+          description: (t.description || '').toUpperCase(),
+          materialsCost: formatMoneyInput(t.materialsCost),
+          laborCost: formatMoneyInput(t.laborCost),
+          laborDetail: (t.laborDetail || '').toUpperCase(),
+          subtotal: formatMoneyInput(sub),
+          isSubtotalManual: sub !== expected,
+        }
+      })
+    }
+    return [makeEmptyTask()]
+  })
+
   const [totalCost, setTotalCost] = useState<string>(
     initialOrder ? formatMoneyInput(initialOrder.totalCost) : ''
   )
   const [isTotalManual, setIsTotalManual] = useState<boolean>(() => {
     if (!initialOrder) return false
-    const expected = Math.round((initialOrder.materialsCost || 0) + (initialOrder.laborCost || 0))
+    const resolved = resolveWorkOrderTasks(initialOrder)
+    const expected = resolved.reduce(
+      (sum, t) =>
+        sum + (t.subtotal !== undefined ? Math.round(t.subtotal) : Math.round((t.materialsCost || 0) + (t.laborCost || 0))),
+      0
+    )
     return Math.round(initialOrder.totalCost || 0) !== expected
   })
 
@@ -283,26 +331,92 @@ export function WorkOrderFormModal({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // Autocalcular TOTAL al modificar materiales o mano de obra (si no está en modo manual)
-  const parsedMaterials = parseMoneyInput(materialsCost)
-  const parsedLabor = parseMoneyInput(laborCost)
+  // Totales agregados de todas las tareas
+  const parsedMaterials = useMemo(
+    () => tasks.reduce((sum, t) => sum + parseMoneyInput(t.materialsCost), 0),
+    [tasks]
+  )
+  const parsedLabor = useMemo(
+    () => tasks.reduce((sum, t) => sum + parseMoneyInput(t.laborCost), 0),
+    [tasks]
+  )
+  const autoSumTotal = useMemo(
+    () =>
+      tasks.reduce((sum, t) => {
+        const sub = t.isSubtotalManual
+          ? parseMoneyInput(t.subtotal)
+          : parseMoneyInput(t.materialsCost) + parseMoneyInput(t.laborCost)
+        return sum + sub
+      }, 0),
+    [tasks]
+  )
   const parsedTotal = parseMoneyInput(totalCost)
-  const autoSumTotal = parsedMaterials + parsedLabor
 
-  function handleMaterialsChange(val: string) {
-    const num = parseMoneyInput(val)
-    setMaterialsCost(formatMoneyInput(num))
-    if (!isTotalManual) {
-      setTotalCost(formatMoneyInput(num + parsedLabor))
+  function syncGrandTotal(nextTasks: TaskDraft[], forceAuto = false) {
+    if (!isTotalManual || forceAuto) {
+      const sum = nextTasks.reduce((acc, t) => {
+        const sub = t.isSubtotalManual
+          ? parseMoneyInput(t.subtotal)
+          : parseMoneyInput(t.materialsCost) + parseMoneyInput(t.laborCost)
+        return acc + sub
+      }, 0)
+      setTotalCost(formatMoneyInput(sum))
+      if (forceAuto) setIsTotalManual(false)
     }
   }
 
-  function handleLaborChange(val: string) {
-    const num = parseMoneyInput(val)
-    setLaborCost(formatMoneyInput(num))
-    if (!isTotalManual) {
-      setTotalCost(formatMoneyInput(parsedMaterials + num))
-    }
+  function updateTaskField(
+    uid: string,
+    field: 'description' | 'materialsCost' | 'laborCost' | 'laborDetail' | 'subtotal',
+    rawVal: string
+  ) {
+    setTasks((prev) => {
+      const next = prev.map((t) => {
+        if (t.uid !== uid) return t
+        if (field === 'description' || field === 'laborDetail') {
+          return { ...t, [field]: rawVal.toUpperCase() }
+        }
+        if (field === 'materialsCost') {
+          const matNum = parseMoneyInput(rawVal)
+          const labNum = parseMoneyInput(t.laborCost)
+          const nextSub = t.isSubtotalManual ? t.subtotal : formatMoneyInput(matNum + labNum)
+          return { ...t, materialsCost: formatMoneyInput(matNum), subtotal: nextSub }
+        }
+        if (field === 'laborCost') {
+          const labNum = parseMoneyInput(rawVal)
+          const matNum = parseMoneyInput(t.materialsCost)
+          const nextSub = t.isSubtotalManual ? t.subtotal : formatMoneyInput(matNum + labNum)
+          return { ...t, laborCost: formatMoneyInput(labNum), subtotal: nextSub }
+        }
+        // subtotal manual
+        const subNum = parseMoneyInput(rawVal)
+        const expected = parseMoneyInput(t.materialsCost) + parseMoneyInput(t.laborCost)
+        return {
+          ...t,
+          subtotal: formatMoneyInput(subNum),
+          isSubtotalManual: subNum !== expected,
+        }
+      })
+      syncGrandTotal(next)
+      return next
+    })
+  }
+
+  function handleAddTask() {
+    setTasks((prev) => {
+      const next = [...prev, makeEmptyTask()]
+      syncGrandTotal(next)
+      return next
+    })
+  }
+
+  function handleRemoveTask(uid: string) {
+    setTasks((prev) => {
+      if (prev.length <= 1) return prev
+      const next = prev.filter((t) => t.uid !== uid)
+      syncGrandTotal(next)
+      return next
+    })
   }
 
   function handleTotalChange(val: string) {
@@ -436,10 +550,31 @@ export function WorkOrderFormModal({
       setError('Debes indicar el nombre de la PROPIEDAD.')
       return
     }
-    if (!description.trim()) {
-      setError('Debes indicar la DESCRIPCIÓN del trabajo.')
+
+    const cleanedTasks: WorkOrderTask[] = tasks
+      .map((t) => {
+        const mat = parseMoneyInput(t.materialsCost)
+        const lab = parseMoneyInput(t.laborCost)
+        const sub = t.isSubtotalManual ? parseMoneyInput(t.subtotal) : mat + lab
+        return {
+          description: t.description.trim().toUpperCase(),
+          materialsCost: mat,
+          laborCost: lab,
+          laborDetail: t.laborDetail.trim().toUpperCase() || null,
+          subtotal: sub,
+        }
+      })
+      .filter((t) => t.description.length > 0)
+
+    if (cleanedTasks.length === 0) {
+      setError('Debes indicar la DESCRIPCIÓN de al menos una tarea.')
       return
     }
+
+    const primaryDesc =
+      cleanedTasks.length === 1
+        ? cleanedTasks[0].description
+        : cleanedTasks.map((t, i) => `${i + 1}. ${t.description}`).join('\n')
 
     setIsSaving(true)
     const payload: WorkOrderInput = {
@@ -454,10 +589,11 @@ export function WorkOrderFormModal({
       unitNumber: unitNumber.trim().toUpperCase() || null,
       billedTo: billedTo.trim().toUpperCase() || null,
       billedToRut: billedToRut.trim().toUpperCase() || null,
-      description: description.trim().toUpperCase(),
+      description: primaryDesc,
+      tasks: cleanedTasks,
       materialsCost: parsedMaterials,
       laborCost: parsedLabor,
-      laborDetail: laborDetail.trim().toUpperCase() || null,
+      laborDetail: cleanedTasks[0].laborDetail,
       totalCost: parsedTotal,
       providerId,
       providerName: providerName.trim().toUpperCase() || null,
@@ -760,13 +896,13 @@ export function WorkOrderFormModal({
             </div>
           </div>
 
-          {/* SECCIÓN 3: DESCRIPCIÓN Y COSTOS */}
+          {/* SECCIÓN 3: DESCRIPCIÓN Y COSTOS (1 O MÚLTIPLES TAREAS) */}
           <div className="bg-muted/20 border border-border rounded-2xl p-4 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Calculator className="w-4 h-4 text-primary" />
                 <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                  2. Descripción de la Tarea y Costos
+                  2. Descripción de {tasks.length > 1 ? `las Tareas (${tasks.length})` : 'la Tarea'} y Costos
                 </span>
               </div>
               {isTotalManual && (
@@ -781,93 +917,200 @@ export function WorkOrderFormModal({
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">DESCRIPCION *</label>
-              <textarea
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value.toUpperCase())}
-                placeholder="ej: CAMBIO Y REPARACION DE TECHUMBRE Y CANALETAS."
-                className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
-              />
+            <div className="space-y-4">
+              {tasks.map((task, idx) => {
+                const isMulti = tasks.length > 1
+                return (
+                  <div
+                    key={task.uid}
+                    className={
+                      isMulti
+                        ? 'p-3.5 rounded-xl bg-background/60 border border-border/80 space-y-3'
+                        : 'space-y-3'
+                    }
+                  >
+                    {isMulti && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                          Tarea {idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTask(task.uid)}
+                          className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+                          title="Quitar tarea"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Quitar</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground">
+                        {isMulti ? `DESCRIPCION TAREA ${idx + 1} *` : 'DESCRIPCION *'}
+                      </label>
+                      <textarea
+                        rows={isMulti ? 2 : 3}
+                        value={task.description}
+                        onChange={(e) => updateTaskField(task.uid, 'description', e.target.value)}
+                        placeholder="ej: CAMBIO Y REPARACION DE TECHUMBRE Y CANALETAS."
+                        className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 resize-y"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+                      <div className="sm:col-span-3 space-y-1.5">
+                        <label className="text-xs font-semibold text-foreground">MATERIALES ($)</label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">
+                            $
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={task.materialsCost}
+                            onChange={(e) => updateTaskField(task.uid, 'materialsCost', e.target.value)}
+                            placeholder="0"
+                            className="w-full pl-7 pr-3 py-2 text-sm font-semibold tabular-nums bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1.5">
+                        <label className="text-xs font-semibold text-foreground">MANO DE OBRA ($)</label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">
+                            $
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={task.laborCost}
+                            onChange={(e) => updateTaskField(task.uid, 'laborCost', e.target.value)}
+                            placeholder="0"
+                            className="w-full pl-7 pr-3 py-2 text-sm font-semibold tabular-nums bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1.5">
+                        <label className="text-xs font-semibold text-foreground">
+                          Detalle Mano de Obra
+                        </label>
+                        <input
+                          type="text"
+                          value={task.laborDetail}
+                          onChange={(e) => updateTaskField(task.uid, 'laborDetail', e.target.value)}
+                          placeholder="ej: $10.000 X M²"
+                          className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        />
+                        {task.laborDetail.trim() && (
+                          <p className="text-[11px] text-muted-foreground">
+                            En PDF:{' '}
+                            <span className="font-semibold">
+                              {formatLaborDetail(task.laborDetail)}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Si es 1 sola tarea, el 4to campo es el TOTAL directo; si hay 2+, es SUBTOTAL de esta tarea */}
+                      {!isMulti ? (
+                        <div className="sm:col-span-3 space-y-1.5">
+                          <label className="text-xs font-bold text-primary flex items-center justify-between">
+                            <span>TOTAL ($)</span>
+                            {isTotalManual ? (
+                              <span className="text-[10px] font-semibold text-amber-500">Manual</span>
+                            ) : (
+                              <span className="text-[10px] font-medium text-muted-foreground">Auto</span>
+                            )}
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-black text-primary select-none">
+                              $
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={totalCost}
+                              onChange={(e) => handleTotalChange(e.target.value)}
+                              placeholder="0"
+                              className="w-full pl-7 pr-3 py-2 text-sm font-black tabular-nums bg-primary/10 border border-primary/30 rounded-xl text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="sm:col-span-3 space-y-1.5">
+                          <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                            <span>SUBTOTAL ($)</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              {task.isSubtotalManual ? 'Manual' : 'Auto'}
+                            </span>
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground select-none">
+                              $
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={task.subtotal}
+                              onChange={(e) => updateTaskField(task.uid, 'subtotal', e.target.value)}
+                              placeholder="0"
+                              className="w-full pl-7 pr-3 py-2 text-sm font-bold tabular-nums bg-muted/40 border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-              <div className="sm:col-span-3 space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">MATERIALES ($)</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">
-                    $
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={materialsCost}
-                    onChange={(e) => handleMaterialsChange(e.target.value)}
-                    placeholder="0"
-                    className="w-full pl-7 pr-3 py-2 text-sm font-semibold tabular-nums bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                </div>
-              </div>
+            {/* Botón discreto + para añadir otra tarea + Total General si hay más de 1 tarea */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleAddTask}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-primary border border-dashed border-border hover:border-primary/50 rounded-xl bg-background/50 hover:bg-primary/5 transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Añadir otra tarea</span>
+              </button>
 
-              <div className="sm:col-span-3 space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">MANO DE OBRA ($)</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">
-                    $
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={laborCost}
-                    onChange={(e) => handleLaborChange(e.target.value)}
-                    placeholder="0"
-                    className="w-full pl-7 pr-3 py-2 text-sm font-semibold tabular-nums bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
+              {tasks.length > 1 && (
+                <div className="flex items-center gap-3 ml-auto">
+                  <div className="text-right text-[11px] text-muted-foreground hidden sm:block">
+                    <div>Mat: {formatWorkOrderMoney(parsedMaterials)}</div>
+                    <div>M.O.: {formatWorkOrderMoney(parsedLabor)}</div>
+                  </div>
+                  <div className="w-44 space-y-1">
+                    <label className="text-[11px] font-bold text-primary flex items-center justify-between">
+                      <span>TOTAL GENERAL ($)</span>
+                      {isTotalManual ? (
+                        <span className="text-[10px] font-semibold text-amber-500">Manual</span>
+                      ) : (
+                        <span className="text-[10px] font-medium text-muted-foreground">Auto</span>
+                      )}
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-black text-primary select-none">
+                        $
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={totalCost}
+                        onChange={(e) => handleTotalChange(e.target.value)}
+                        placeholder="0"
+                        className="w-full pl-7 pr-3 py-1.5 text-sm font-black tabular-nums bg-primary/10 border border-primary/30 rounded-xl text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                      />
+                    </div>
+                  </div>
                 </div>
-              </div>
-
-              <div className="sm:col-span-3 space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">
-                  Detalle Mano de Obra
-                </label>
-                <input
-                  type="text"
-                  value={laborDetail}
-                  onChange={(e) => setLaborDetail(e.target.value.toUpperCase())}
-                  placeholder="ej: $10.000 X M²"
-                  className="w-full px-3 py-2 text-sm uppercase bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-                {laborDetail.trim() && (
-                  <p className="text-[11px] text-muted-foreground">
-                    En PDF: <span className="font-semibold">{formatLaborDetail(laborDetail)}</span>
-                  </p>
-                )}
-              </div>
-
-              <div className="sm:col-span-3 space-y-1.5">
-                <label className="text-xs font-bold text-primary flex items-center justify-between">
-                  <span>TOTAL ($)</span>
-                  {isTotalManual ? (
-                    <span className="text-[10px] font-semibold text-amber-500">Manual</span>
-                  ) : (
-                    <span className="text-[10px] font-medium text-muted-foreground">Auto</span>
-                  )}
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-black text-primary select-none">
-                    $
-                  </span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={totalCost}
-                    onChange={(e) => handleTotalChange(e.target.value)}
-                    placeholder="0"
-                    className="w-full pl-7 pr-3 py-2 text-sm font-black tabular-nums bg-primary/10 border border-primary/30 rounded-xl text-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-                  />
-                </div>
-              </div>
+              )}
             </div>
           </div>
 

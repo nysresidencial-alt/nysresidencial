@@ -1,5 +1,13 @@
 import { jsPDF } from 'jspdf'
 
+export interface WorkOrderTask {
+  description: string
+  materialsCost: number
+  laborCost: number
+  laborDetail: string | null
+  subtotal?: number
+}
+
 export interface WorkOrderPdfData {
   id?: string
   orderNumber: number
@@ -13,6 +21,7 @@ export interface WorkOrderPdfData {
   billedTo: string | null
   billedToRut: string | null
   description: string
+  tasks?: WorkOrderTask[] | null
   materialsCost: number
   laborCost: number
   laborDetail: string | null
@@ -25,6 +34,49 @@ export interface WorkOrderPdfData {
   providerEmail: string | null
   tenantName: string | null
   observations: string | null
+}
+
+/**
+ * Normaliza la lista de tareas de una orden (compatible con órdenes antiguas de 1 sola tarea)
+ */
+export function resolveWorkOrderTasks(order: {
+  description: string
+  tasks?: WorkOrderTask[] | unknown | null
+  materialsCost: number
+  laborCost: number
+  laborDetail: string | null
+  totalCost: number
+}): WorkOrderTask[] {
+  if (Array.isArray(order.tasks) && order.tasks.length > 0) {
+    const valid = order.tasks
+      .filter((t): t is Record<string, any> => Boolean(t && typeof t === 'object'))
+      .map((t) => {
+        const mat = Math.round(Number(t.materialsCost) || 0)
+        const lab = Math.round(Number(t.laborCost) || 0)
+        const sub =
+          t.subtotal !== undefined && t.subtotal !== null && !isNaN(Number(t.subtotal))
+            ? Math.round(Number(t.subtotal))
+            : mat + lab
+        return {
+          description: String(t.description || '').trim().toUpperCase(),
+          materialsCost: mat,
+          laborCost: lab,
+          laborDetail: t.laborDetail ? String(t.laborDetail).trim().toUpperCase() : null,
+          subtotal: sub,
+        }
+      })
+    if (valid.length > 0) return valid
+  }
+
+  return [
+    {
+      description: (order.description || '').trim().toUpperCase(),
+      materialsCost: Math.round(Number(order.materialsCost) || 0),
+      laborCost: Math.round(Number(order.laborCost) || 0),
+      laborDetail: order.laborDetail ? order.laborDetail.trim().toUpperCase() : null,
+      subtotal: Math.round(Number(order.totalCost) || 0),
+    },
+  ]
 }
 
 /**
@@ -177,50 +229,117 @@ export function buildWorkOrderPdfDocument(order: WorkOrderPdfData): jsPDF {
   drawDivider(cursorY, 0.55)
 
   // =========================================================================
-  // 4. CUERPO DE DESCRIPCIÓN + DESGLOSE DE COSTOS
+  // 4. CUERPO DE DESCRIPCIÓN + DESGLOSE DE COSTOS (1 O MÚLTIPLES TAREAS)
   // =========================================================================
   const descTop = cursorY
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(10.5)
-
-  const descText = (order.description || '').trim().toUpperCase()
-  const descLines = doc.splitTextToSize(descText, boxWidth - 6)
-  if (descLines.length > 0 && descText) {
-    doc.text(descLines, marginX + 2.5, descTop + 6)
-  }
-
-  const descEndY = descTop + 6 + Math.max(descLines.length, 1) * 5.2
-  const costsStartY = Math.max(descTop + 26, descEndY + 8)
-
+  const tasks = resolveWorkOrderTasks(order)
   const costLabelX = marginX + 109
   const costValX = costLabelX + 2.5
 
-  // MATERIALES
-  doc.setFont('helvetica', 'normal')
-  doc.text('MATERIALES:', costLabelX, costsStartY, { align: 'right' })
-  doc.text(formatWorkOrderMoney(order.materialsCost), costValX, costsStartY)
+  if (tasks.length <= 1) {
+    // Formato 100% idéntico a la plantilla original para 1 tarea
+    const single = tasks[0]
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(10.5)
 
-  // MANO DE OBRA + detalle personalizable
-  const laborY = costsStartY + 6.4
-  doc.text('MANO DE OBRA:', costLabelX, laborY, { align: 'right' })
-  const laborMoneyStr = formatWorkOrderMoney(order.laborCost)
-  doc.text(laborMoneyStr, costValX, laborY)
+    const descText = (single?.description || order.description || '').trim().toUpperCase()
+    const descLines = doc.splitTextToSize(descText, boxWidth - 6)
+    if (descLines.length > 0 && descText) {
+      doc.text(descLines, marginX + 2.5, descTop + 6)
+    }
 
-  const laborDetailStr = formatLaborDetail(order.laborDetail).toUpperCase()
-  if (laborDetailStr) {
-    const moneyWidth = doc.getTextWidth(laborMoneyStr)
-    doc.text(laborDetailStr, costValX + moneyWidth + 5, laborY, {
-      maxWidth: rightX - (costValX + moneyWidth + 7),
+    const descEndY = descTop + 6 + Math.max(descLines.length, 1) * 5.2
+    const costsStartY = Math.max(descTop + 26, descEndY + 8)
+
+    // MATERIALES
+    doc.setFont('helvetica', 'normal')
+    doc.text('MATERIALES:', costLabelX, costsStartY, { align: 'right' })
+    doc.text(formatWorkOrderMoney(order.materialsCost), costValX, costsStartY)
+
+    // MANO DE OBRA + detalle personalizable
+    const laborY = costsStartY + 6.4
+    doc.text('MANO DE OBRA:', costLabelX, laborY, { align: 'right' })
+    const laborMoneyStr = formatWorkOrderMoney(order.laborCost)
+    doc.text(laborMoneyStr, costValX, laborY)
+
+    const laborDetailStr = formatLaborDetail(single?.laborDetail ?? order.laborDetail).toUpperCase()
+    if (laborDetailStr) {
+      const moneyWidth = doc.getTextWidth(laborMoneyStr)
+      doc.text(laborDetailStr, costValX + moneyWidth + 5, laborY, {
+        maxWidth: rightX - (costValX + moneyWidth + 7),
+      })
+    }
+
+    // TOTAL (negrita)
+    const totalY = laborY + 6.8
+    doc.setFont('helvetica', 'bold')
+    doc.text('TOTAL:', costLabelX, totalY, { align: 'right' })
+    doc.text(formatWorkOrderMoney(order.totalCost), costValX, totalY)
+
+    cursorY = Math.max(descTop + 50, totalY + 7)
+  } else {
+    // Múltiples tareas dentro del mismo recuadro de DESCRIPCION
+    let taskY = descTop + 5.5
+    const taskFontSize = tasks.length >= 4 ? 9.2 : 9.8
+    const taskLineGap = tasks.length >= 4 ? 4.4 : 4.9
+
+    tasks.forEach((task, idx) => {
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(taskFontSize)
+      const numberedText = `${idx + 1}. ${task.description}`
+      const lines = doc.splitTextToSize(numberedText, boxWidth - 6)
+      doc.text(lines, marginX + 2.5, taskY)
+
+      let costY = taskY + Math.max(lines.length, 1) * (taskLineGap - 0.3) + 1.5
+
+      // MATERIALES
+      doc.text('MATERIALES:', costLabelX, costY, { align: 'right' })
+      doc.text(formatWorkOrderMoney(task.materialsCost), costValX, costY)
+
+      // MANO DE OBRA + detalle
+      costY += taskLineGap
+      doc.text('MANO DE OBRA:', costLabelX, costY, { align: 'right' })
+      const laborStr = formatWorkOrderMoney(task.laborCost)
+      doc.text(laborStr, costValX, costY)
+
+      const detailStr = formatLaborDetail(task.laborDetail).toUpperCase()
+      if (detailStr) {
+        const w = doc.getTextWidth(laborStr)
+        doc.text(detailStr, costValX + w + 4, costY, {
+          maxWidth: rightX - (costValX + w + 6),
+        })
+      }
+
+      // SUBTOTAL TAREA
+      const subVal =
+        task.subtotal !== undefined ? task.subtotal : task.materialsCost + task.laborCost
+      costY += taskLineGap
+      doc.setFont('helvetica', 'bold')
+      doc.text('SUBTOTAL:', costLabelX, costY, { align: 'right' })
+      doc.text(formatWorkOrderMoney(subVal), costValX, costY)
+
+      taskY = costY + 3.5
+
+      // Línea sutil separadora entre tareas
+      if (idx < tasks.length - 1) {
+        doc.setDrawColor(195, 195, 195)
+        doc.setLineWidth(0.2)
+        doc.line(marginX + 3, taskY - 1, rightX - 3, taskY - 1)
+        doc.setDrawColor(15, 15, 15)
+        taskY += 3.5
+      }
     })
+
+    // TOTAL GENERAL (negrita)
+    const totalY = taskY + 3.5
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(10.5)
+    doc.text('TOTAL:', costLabelX, totalY, { align: 'right' })
+    doc.text(formatWorkOrderMoney(order.totalCost), costValX, totalY)
+
+    cursorY = Math.max(descTop + 50, totalY + 6.5)
   }
 
-  // TOTAL (negrita)
-  const totalY = laborY + 6.8
-  doc.setFont('helvetica', 'bold')
-  doc.text('TOTAL:', costLabelX, totalY, { align: 'right' })
-  doc.text(formatWorkOrderMoney(order.totalCost), costValX, totalY)
-
-  cursorY = Math.max(descTop + 50, totalY + 7)
   drawDivider(cursorY, 0.55)
 
   // =========================================================================

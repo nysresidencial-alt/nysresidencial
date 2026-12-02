@@ -567,9 +567,14 @@ export function WorkOrdersManager({
 
                     {/* Descripción / Cargo */}
                     <td className="py-3.5 px-3 min-w-[220px] max-w-[300px]">
-                      <div className="text-foreground font-medium line-clamp-2">
+                      <div className="text-foreground font-medium line-clamp-2 whitespace-pre-line">
                         {order.description}
                       </div>
+                      {order.tasks && order.tasks.length > 1 && (
+                        <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] font-bold rounded bg-primary/10 text-primary">
+                          {order.tasks.length} tareas
+                        </span>
+                      )}
                       {order.billedTo && (
                         <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
                           Cargo: <span className="font-semibold">{order.billedTo}</span>

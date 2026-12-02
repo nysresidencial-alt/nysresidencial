@@ -10,6 +10,7 @@ import {
   formatWorkOrderMoney,
   formatLaborDetail,
   formatBankLine,
+  resolveWorkOrderTasks,
 } from '@/lib/work-order-pdf'
 
 interface WorkOrderPreviewModalProps {
@@ -22,6 +23,7 @@ export function WorkOrderPreviewModal({ order, onClose, onEdit }: WorkOrderPrevi
   const unitLabelClean = (order.unitLabel || 'CASA').trim().replace(/:$/, '')
   const laborDetailStr = formatLaborDetail(order.laborDetail)
   const bankLine = formatBankLine(order.bankName, order.accountType)
+  const tasks = resolveWorkOrderTasks(order)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto">
@@ -132,23 +134,69 @@ export function WorkOrderPreviewModal({ order, onClose, onEdit }: WorkOrderPrevi
 
               {/* 4. Cuerpo Descripción + Costos */}
               <div className="border-b-[1.5px] border-black px-2.5 py-2.5 min-h-[175px] flex flex-col justify-between">
-                <div className="whitespace-pre-wrap">{order.description}</div>
+                {tasks.length <= 1 ? (
+                  <>
+                    <div className="whitespace-pre-wrap">{tasks[0]?.description || order.description}</div>
 
-                <div className="mt-8 mb-2 pl-24 sm:pl-48 space-y-1">
-                  <div className="flex items-baseline">
-                    <span className="w-32 text-right pr-2.5 shrink-0">MATERIALES:</span>
-                    <span>{formatWorkOrderMoney(order.materialsCost)}</span>
+                    <div className="mt-8 mb-2 pl-24 sm:pl-48 space-y-1">
+                      <div className="flex items-baseline">
+                        <span className="w-32 text-right pr-2.5 shrink-0">MATERIALES:</span>
+                        <span>{formatWorkOrderMoney(order.materialsCost)}</span>
+                      </div>
+                      <div className="flex items-baseline flex-wrap">
+                        <span className="w-32 text-right pr-2.5 shrink-0">MANO DE OBRA:</span>
+                        <span>{formatWorkOrderMoney(order.laborCost)}</span>
+                        {laborDetailStr && <span className="ml-4">{laborDetailStr}</span>}
+                      </div>
+                      <div className="flex items-baseline font-bold">
+                        <span className="w-32 text-right pr-2.5 shrink-0">TOTAL:</span>
+                        <span>{formatWorkOrderMoney(order.totalCost)}</span>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    {tasks.map((task, idx) => {
+                      const taskDetail = formatLaborDetail(task.laborDetail)
+                      const taskSub =
+                        task.subtotal !== undefined
+                          ? task.subtotal
+                          : task.materialsCost + task.laborCost
+                      return (
+                        <div
+                          key={idx}
+                          className={idx < tasks.length - 1 ? 'pb-2.5 border-b border-zinc-300' : ''}
+                        >
+                          <div className="whitespace-pre-wrap">
+                            {idx + 1}. {task.description}
+                          </div>
+                          <div className="mt-2 pl-20 sm:pl-44 space-y-0.5 text-[12.5px]">
+                            <div className="flex items-baseline">
+                              <span className="w-32 text-right pr-2.5 shrink-0">MATERIALES:</span>
+                              <span>{formatWorkOrderMoney(task.materialsCost)}</span>
+                            </div>
+                            <div className="flex items-baseline flex-wrap">
+                              <span className="w-32 text-right pr-2.5 shrink-0">MANO DE OBRA:</span>
+                              <span>{formatWorkOrderMoney(task.laborCost)}</span>
+                              {taskDetail && <span className="ml-3">{taskDetail}</span>}
+                            </div>
+                            <div className="flex items-baseline font-bold">
+                              <span className="w-32 text-right pr-2.5 shrink-0">SUBTOTAL:</span>
+                              <span>{formatWorkOrderMoney(taskSub)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+
+                    <div className="pt-2 pl-20 sm:pl-44">
+                      <div className="flex items-baseline font-bold text-[13.5px]">
+                        <span className="w-32 text-right pr-2.5 shrink-0">TOTAL:</span>
+                        <span>{formatWorkOrderMoney(order.totalCost)}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-baseline flex-wrap">
-                    <span className="w-32 text-right pr-2.5 shrink-0">MANO DE OBRA:</span>
-                    <span>{formatWorkOrderMoney(order.laborCost)}</span>
-                    {laborDetailStr && <span className="ml-4">{laborDetailStr}</span>}
-                  </div>
-                  <div className="flex items-baseline font-bold">
-                    <span className="w-32 text-right pr-2.5 shrink-0">TOTAL:</span>
-                    <span>{formatWorkOrderMoney(order.totalCost)}</span>
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* 5. Trabajo realizado por */}
