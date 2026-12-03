@@ -5,9 +5,44 @@ import { Badge } from '@/components/ui/badge'
 import { Bed, Bath, Square, MapPin, Car, Box, AlertCircle, Ban, ExternalLink } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { resolveGoogleMapsEmbedUrl } from '@/lib/google-maps'
+import { SharePropertyButtons } from '@/components/public/SharePropertyButtons'
 import type { Metadata } from 'next'
 
 export const dynamic = 'force-dynamic'
+
+function buildPropertySpecsSummary(property: {
+  beds: number
+  baths: number
+  builtArea: number | null
+  landArea: number | null
+  parking: number | null
+  storage: number | null
+}): string {
+  const parts: string[] = []
+  if (property.beds > 0) parts.push(`${property.beds} dorm.`)
+  if (property.baths > 0) parts.push(`${property.baths} baños`)
+  if (property.builtArea && property.builtArea > 0) {
+    parts.push(`${property.builtArea} m² útiles`)
+  } else if (property.landArea && property.landArea > 0) {
+    parts.push(`${property.landArea} m² totales`)
+  }
+  if (property.parking && property.parking > 0) {
+    parts.push(`${property.parking} estac.`)
+  }
+  if (property.storage && property.storage > 0) {
+    parts.push(`${property.storage} bod.`)
+  }
+  return parts.join(' · ')
+}
+
+function toAbsoluteImageUrl(rawUrl: string | undefined): string {
+  const fallback =
+    'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?q=80&w=1200&h=630&auto=format&fit=crop'
+  if (!rawUrl || !rawUrl.trim()) return fallback
+  const trimmed = rawUrl.trim()
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  return `https://nysresidencial.cl${trimmed.startsWith('/') ? '' : '/'}${trimmed}`
+}
 
 export async function generateMetadata({ 
   params 
@@ -24,13 +59,21 @@ export async function generateMetadata({
     }
   }
 
+  const formattedPrice = formatCurrency(property.currency, property.price)
+  const specsLine = buildPropertySpecsSummary(property)
+  const locationLine = [property.sector, property.city].filter(Boolean).join(', ')
   const title = `${property.title} | ${property.operation} en ${property.city}`
-  const description = `${property.propertyType} en ${property.operation} en ${property.city}, sector ${property.sector}. ${property.beds ? `${property.beds} habitaciones, ` : ''}${property.baths ? `${property.baths} baños, ` : ''}por ${formatCurrency(property.currency, property.price)}. Asesoría por NYS Residencial.`
-  const mainImage = property.images && property.images.length > 0 ? property.images[0] : 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?q=80&w=1200'
+  const shareTitle = `${property.operation} · ${formattedPrice} — ${property.title}`
+  const description = `📍 ${locationLine}${specsLine ? ` · ${specsLine}` : ''} — ${property.propertyType} en ${property.operation} por NYS Residencial.`
+  const mainImage = toAbsoluteImageUrl(property.images?.[0])
+  const canonicalUrl = `https://nysresidencial.cl/propiedades/${property.id}`
 
   return {
     title,
     description,
+    alternates: {
+      canonical: canonicalUrl,
+    },
     keywords: [
       `${property.propertyType} en ${property.city}`,
       `${property.operation} ${property.city}`,
@@ -40,22 +83,25 @@ export async function generateMetadata({
       'NYS Residencial',
     ],
     openGraph: {
-      title,
+      title: shareTitle,
       description,
-      url: `https://nysresidencial.cl/propiedades/${property.id}`,
-      type: 'article',
+      url: canonicalUrl,
+      siteName: 'NYS Residencial',
+      locale: 'es_CL',
+      type: 'website',
       images: [
         {
           url: mainImage,
+          secureUrl: mainImage,
           width: 1200,
           height: 630,
-          alt: property.title,
+          alt: `${property.title} - ${formattedPrice}`,
         },
       ],
     },
     twitter: {
       card: 'summary_large_image',
-      title,
+      title: shareTitle,
       description,
       images: [mainImage],
     },
@@ -75,6 +121,11 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
 
   const isUnavailable = !property.isAvailable
   const statusLabel = property.availabilityStatus || 'No Disponible'
+  const formattedPrice = formatCurrency(property.currency, property.price)
+  const locationDisplay = [property.address, property.sector, property.city]
+    .filter(Boolean)
+    .join(', ')
+  const specsSummary = buildPropertySpecsSummary(property)
 
   const fallbackAddress = [property.address, property.sector, property.city, 'Chile']
     .filter(Boolean)
@@ -134,23 +185,36 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
         )}
 
         {/* Header Info */}
-        <div className="mb-6">
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <Badge className="bg-primary hover:bg-primary/90 text-primary-foreground">{property.operation}</Badge>
-            <Badge variant="outline">{property.propertyType}</Badge>
-            {property.status && <Badge variant="secondary">{property.status}</Badge>}
-            {isUnavailable && (
-              <Badge className="bg-rose-950/90 text-rose-200 border border-rose-500/50 font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
-                <Ban className="w-3.5 h-3.5 text-rose-400" />
-                {statusLabel}
-              </Badge>
-            )}
+        <div className="mb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <Badge className="bg-primary hover:bg-primary/90 text-primary-foreground">{property.operation}</Badge>
+              <Badge variant="outline">{property.propertyType}</Badge>
+              {property.status && <Badge variant="secondary">{property.status}</Badge>}
+              {isUnavailable && (
+                <Badge className="bg-rose-950/90 text-rose-200 border border-rose-500/50 font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
+                  <Ban className="w-3.5 h-3.5 text-rose-400" />
+                  {statusLabel}
+                </Badge>
+              )}
+            </div>
+            <h1 className="text-3xl md:text-5xl font-bold mb-2">{property.title}</h1>
+            <div className="flex items-center text-muted-foreground text-lg">
+              <MapPin className="h-5 w-5 mr-2 shrink-0" />
+              <span>{locationDisplay}</span>
+            </div>
           </div>
-          <h1 className="text-3xl md:text-5xl font-bold mb-2">{property.title}</h1>
-          <div className="flex items-center text-muted-foreground text-lg">
-            <MapPin className="h-5 w-5 mr-2 shrink-0" />
-            {property.address ? `${property.address}, ` : ''}{property.sector}, {property.city}
-          </div>
+
+          <SharePropertyButtons
+            propertyId={property.id}
+            title={property.title}
+            operation={property.operation}
+            propertyType={property.propertyType}
+            formattedPrice={formattedPrice}
+            locationText={locationDisplay}
+            specsSummary={specsSummary}
+            variant="header"
+          />
         </div>
 
         {/* Main Image */}
@@ -322,6 +386,17 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
                   {isUnavailable ? 'Consultar Alternativas' : 'Enviar Mensaje'}
                 </button>
               </form>
+
+              <SharePropertyButtons
+                propertyId={property.id}
+                title={property.title}
+                operation={property.operation}
+                propertyType={property.propertyType}
+                formattedPrice={formattedPrice}
+                locationText={locationDisplay}
+                specsSummary={specsSummary}
+                variant="sidebar"
+              />
             </section>
           </div>
         </div>
