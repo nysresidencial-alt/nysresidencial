@@ -34,10 +34,15 @@ export interface ContractFormData {
   tenantPhone?: string | null
   tenantEmail?: string | null
   otherContactInfo?: string | null
+  guarantorName?: string | null
+  guarantorRut?: string | null
   guarantorRelation?: string | null
   guarantorPhone?: string | null
   guarantorEmail?: string | null
   baseRent: number
+  adjustmentType?: string | null
+  adjustmentFrequency?: string | null
+  paymentDueDay?: number | null
   adjustmentPercentage?: number
   adjustmentAmount?: number
   totalRent?: number
@@ -45,15 +50,22 @@ export interface ContractFormData {
   expensesCharge?: number | null
   expensesPayment?: number | null
   previousRent?: number | null
+  isAudited?: boolean
+  auditNotes?: string | null
 }
 
 /**
  * Actualiza una propiedad / contrato existente
  */
 export async function updateContractRecord(contractId: string, data: ContractFormData) {
-  await checkAuth('edit')
+  const session = await checkAuth('edit')
 
   try {
+    const existing = await prisma.rentalContract.findUnique({
+      where: { id: contractId },
+      select: { isAudited: true, auditedAt: true, auditedBy: true },
+    })
+
     const isNewVacantOrSold = data.status === 'Disponible' || data.status === 'Vendido'
     let finalTenantName = data.tenantName.trim()
     let finalTenantRut = data.tenantRut?.trim() || null
@@ -71,6 +83,19 @@ export async function updateContractRecord(contractId: string, data: ContractFor
         finalTenantRut = null
         finalTenantPhone = null
         finalTenantEmail = null
+      }
+    }
+
+    // Resolver estado de auditoría física
+    let auditedAtUpdate: Date | null | undefined = undefined
+    let auditedByUpdate: string | null | undefined = undefined
+    if (data.isAudited !== undefined) {
+      if (data.isAudited) {
+        auditedAtUpdate = existing?.isAudited && existing.auditedAt ? existing.auditedAt : new Date()
+        auditedByUpdate = existing?.isAudited && existing.auditedBy ? existing.auditedBy : (session.name || session.email)
+      } else {
+        auditedAtUpdate = null
+        auditedByUpdate = null
       }
     }
 
@@ -97,10 +122,15 @@ export async function updateContractRecord(contractId: string, data: ContractFor
         tenantPhone: finalTenantPhone,
         tenantEmail: finalTenantEmail,
         otherContactInfo: finalOtherContact,
+        guarantorName: data.guarantorName !== undefined ? (data.guarantorName?.trim() || null) : undefined,
+        guarantorRut: data.guarantorRut !== undefined ? (data.guarantorRut?.trim() || null) : undefined,
         guarantorRelation: data.guarantorRelation?.trim() || null,
         guarantorPhone: data.guarantorPhone?.trim() || null,
         guarantorEmail: data.guarantorEmail?.trim().toLowerCase() || null,
         baseRent: Number(data.baseRent) || 0,
+        adjustmentType: data.adjustmentType !== undefined ? (data.adjustmentType?.trim() || null) : undefined,
+        adjustmentFrequency: data.adjustmentFrequency !== undefined ? (data.adjustmentFrequency?.trim() || null) : undefined,
+        paymentDueDay: data.paymentDueDay !== undefined ? (data.paymentDueDay ? Number(data.paymentDueDay) : null) : undefined,
         adjustmentPercentage: Number(data.adjustmentPercentage) || 0,
         adjustmentAmount: Number(data.adjustmentAmount) || 0,
         totalRent: Number(data.totalRent) || (Number(data.baseRent) + (Number(data.adjustmentAmount) || 0)),
@@ -108,6 +138,10 @@ export async function updateContractRecord(contractId: string, data: ContractFor
         expensesCharge: data.expensesCharge !== undefined && data.expensesCharge !== null ? Number(data.expensesCharge) : null,
         expensesPayment: data.expensesPayment !== undefined && data.expensesPayment !== null ? Number(data.expensesPayment) : null,
         previousRent: data.previousRent !== undefined && data.previousRent !== null ? Number(data.previousRent) : null,
+        isAudited: data.isAudited !== undefined ? data.isAudited : undefined,
+        auditedAt: auditedAtUpdate,
+        auditedBy: auditedByUpdate,
+        auditNotes: data.auditNotes !== undefined ? (data.auditNotes?.trim() || null) : undefined,
       },
     })
 
@@ -126,10 +160,52 @@ export async function updateContractRecord(contractId: string, data: ContractFor
 
     revalidatePath('/admin/arriendos')
     revalidatePath('/admin/vouchers')
-    return { success: true, contract: updated }
+    revalidatePath('/admin/contratos')
+    return {
+      success: true,
+      contract: {
+        ...updated,
+        auditedAt: updated.auditedAt ? updated.auditedAt.toISOString() : null,
+      },
+    }
   } catch (err: any) {
     console.error('Error updating contract:', err)
     return { error: err.message || 'Error al actualizar el registro de arriendo' }
+  }
+}
+
+/**
+ * Marca o desmarca rápidamente un contrato como Revisado/Auditado contra contrato físico
+ */
+export async function toggleContractAudit(
+  contractId: string,
+  isAudited: boolean,
+  auditNotes?: string | null
+) {
+  const session = await checkAuth('edit')
+
+  try {
+    const updated = await prisma.rentalContract.update({
+      where: { id: contractId },
+      data: {
+        isAudited,
+        auditedAt: isAudited ? new Date() : null,
+        auditedBy: isAudited ? (session.name || session.email) : null,
+        ...(auditNotes !== undefined ? { auditNotes: auditNotes?.trim() || null } : {}),
+      },
+    })
+
+    revalidatePath('/admin/arriendos')
+    return {
+      success: true,
+      isAudited: updated.isAudited,
+      auditedAt: updated.auditedAt ? updated.auditedAt.toISOString() : null,
+      auditedBy: updated.auditedBy,
+      auditNotes: updated.auditNotes,
+    }
+  } catch (err: any) {
+    console.error('Error toggling audit status:', err)
+    return { error: err.message || 'Error al actualizar estado de revisión' }
   }
 }
 
@@ -230,9 +306,10 @@ export async function changeContractStatus(
  * Crea una nueva propiedad / contrato
  */
 export async function createContractRecord(data: ContractFormData) {
-  await checkAuth('create')
+  const session = await checkAuth('create')
 
   try {
+    const isAudited = Boolean(data.isAudited)
     const created = await prisma.rentalContract.create({
       data: {
         companyId: data.companyId || null,
@@ -255,10 +332,15 @@ export async function createContractRecord(data: ContractFormData) {
         tenantPhone: data.tenantPhone?.trim() || null,
         tenantEmail: data.tenantEmail?.trim().toLowerCase() || null,
         otherContactInfo: data.otherContactInfo?.trim() || null,
+        guarantorName: data.guarantorName?.trim() || null,
+        guarantorRut: data.guarantorRut?.trim() || null,
         guarantorRelation: data.guarantorRelation?.trim() || null,
         guarantorPhone: data.guarantorPhone?.trim() || null,
         guarantorEmail: data.guarantorEmail?.trim().toLowerCase() || null,
         baseRent: Number(data.baseRent) || 0,
+        adjustmentType: data.adjustmentType?.trim() || null,
+        adjustmentFrequency: data.adjustmentFrequency?.trim() || null,
+        paymentDueDay: data.paymentDueDay ? Number(data.paymentDueDay) : null,
         adjustmentPercentage: Number(data.adjustmentPercentage) || 0,
         adjustmentAmount: Number(data.adjustmentAmount) || 0,
         totalRent: Number(data.totalRent) || (Number(data.baseRent) + (Number(data.adjustmentAmount) || 0)),
@@ -266,12 +348,23 @@ export async function createContractRecord(data: ContractFormData) {
         expensesCharge: data.expensesCharge ? Number(data.expensesCharge) : null,
         expensesPayment: data.expensesPayment ? Number(data.expensesPayment) : null,
         previousRent: data.previousRent ? Number(data.previousRent) : null,
+        isAudited,
+        auditedAt: isAudited ? new Date() : null,
+        auditedBy: isAudited ? (session.name || session.email) : null,
+        auditNotes: data.auditNotes?.trim() || null,
       },
     })
 
     revalidatePath('/admin/arriendos')
     revalidatePath('/admin/vouchers')
-    return { success: true, contract: created }
+    revalidatePath('/admin/contratos')
+    return {
+      success: true,
+      contract: {
+        ...created,
+        auditedAt: created.auditedAt ? created.auditedAt.toISOString() : null,
+      },
+    }
   } catch (err: any) {
     console.error('Error creating contract:', err)
     return { error: err.message || 'Error al crear la propiedad' }

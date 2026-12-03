@@ -2,6 +2,7 @@ import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { redirect } from 'next/navigation'
 import { ArriendosManager } from '@/components/admin/ArriendosManager'
+import { resolveWorkOrderTasks } from '@/lib/work-order-pdf'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -54,6 +55,9 @@ export default async function ArriendosAdminPage() {
           paymentDate: true,
         },
       },
+      workOrders: {
+        orderBy: [{ orderNumber: 'desc' }, { createdAt: 'desc' }],
+      },
     },
     orderBy: [
       { building: 'asc' },
@@ -84,10 +88,15 @@ export default async function ArriendosAdminPage() {
     tenantPhone: c.tenantPhone,
     tenantEmail: c.tenantEmail,
     otherContactInfo: c.otherContactInfo,
+    guarantorName: c.guarantorName,
+    guarantorRut: c.guarantorRut,
     guarantorRelation: c.guarantorRelation,
     guarantorPhone: c.guarantorPhone,
     guarantorEmail: c.guarantorEmail,
     baseRent: c.baseRent,
+    adjustmentType: c.adjustmentType,
+    adjustmentFrequency: c.adjustmentFrequency,
+    paymentDueDay: c.paymentDueDay,
     adjustmentPercentage: c.adjustmentPercentage,
     adjustmentAmount: c.adjustmentAmount,
     totalRent: c.totalRent,
@@ -95,7 +104,17 @@ export default async function ArriendosAdminPage() {
     expensesCharge: c.expensesCharge,
     expensesPayment: c.expensesPayment,
     previousRent: c.previousRent,
+    isAudited: c.isAudited,
+    auditedAt: c.auditedAt ? c.auditedAt.toISOString() : null,
+    auditedBy: c.auditedBy,
+    auditNotes: c.auditNotes,
     company: c.company,
+    workOrders: c.workOrders.map((wo) => ({
+      ...wo,
+      tasks: resolveWorkOrderTasks(wo),
+      createdAt: wo.createdAt.toISOString(),
+      updatedAt: wo.updatedAt.toISOString(),
+    })),
     latestVoucher: c.vouchers[0]
       ? {
           receiptNumber: c.vouchers[0].receiptNumber,

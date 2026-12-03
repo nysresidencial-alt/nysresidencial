@@ -39,6 +39,8 @@ import {
   Pencil,
   FileText,
   Eye,
+  ClipboardCheck,
+  Wrench,
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { ContractEditModal, ContractItem } from './ContractEditModal'
@@ -278,6 +280,7 @@ export function ArriendosManager({
   const [filterStatus, setFilterStatus] = useState('TODOS')
   const [filterPaymentStatus, setFilterPaymentStatus] = useState('TODOS')
   const [filterIncompleteOnly, setFilterIncompleteOnly] = useState(false)
+  const [filterAudit, setFilterAudit] = useState<'TODOS' | 'PENDIENTES' | 'REVISADOS'>('TODOS')
 
   // Paginación
   const [currentPage, setCurrentPage] = useState(1)
@@ -386,6 +389,8 @@ export function ArriendosManager({
       }
 
       if (filterIncompleteOnly && !isContractIncomplete(c)) return false
+      if (filterAudit === 'REVISADOS' && !c.isAudited) return false
+      if (filterAudit === 'PENDIENTES' && c.isAudited) return false
 
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase().trim()
@@ -422,6 +427,7 @@ export function ArriendosManager({
     filterStatus,
     filterPaymentStatus,
     filterIncompleteOnly,
+    filterAudit,
     searchTerm,
   ])
 
@@ -438,10 +444,19 @@ export function ArriendosManager({
     const occupied = contracts.filter((c) => c.status === 'Ocupado').length
     const available = contracts.filter((c) => c.status === 'Disponible').length
     const incomplete = contracts.filter((c) => isContractIncomplete(c)).length
+    const audited = contracts.filter((c) => c.isAudited).length
+    const pendingAudit = total - audited
+    const auditPct = total > 0 ? Math.round((audited / total) * 100) : 0
     const totalMonthlyIncome = contracts.reduce((sum, c) => sum + (c.totalRent || c.baseRent || 0), 0)
 
-    return { total, occupied, available, incomplete, totalMonthlyIncome }
+    return { total, occupied, available, incomplete, audited, pendingAudit, auditPct, totalMonthlyIncome }
   }, [contracts])
+
+  // Índice actual en la lista filtrada (para navegación Anterior / Siguiente en el modal)
+  const editingIndex = useMemo(() => {
+    if (!editingContract) return -1
+    return filteredContracts.findIndex((c) => c.id === editingContract.id)
+  }, [editingContract, filteredContracts])
 
   // Handlers
   function handleSaved(updated: any) {
@@ -455,7 +470,37 @@ export function ArriendosManager({
         return [updated, ...prev]
       }
     })
+    if (editingContract && updated.id === editingContract.id) {
+      setEditingContract((prev) => (prev ? { ...prev, ...updated } : prev))
+    }
     showMessage('Propiedad / Contrato guardado correctamente', 'success')
+  }
+
+  function handleSaveAndNext(updated: any) {
+    // Capturar siguiente contrato antes de que el filtro pueda quitar el actual
+    const nextItem =
+      editingIndex >= 0 && editingIndex < filteredContracts.length - 1
+        ? filteredContracts[editingIndex + 1]
+        : null
+
+    setContracts((prev) => {
+      const idx = prev.findIndex((c) => c.id === updated.id)
+      if (idx >= 0) {
+        const copy = [...prev]
+        copy[idx] = { ...copy[idx], ...updated }
+        return copy
+      }
+      return [updated, ...prev]
+    })
+
+    if (nextItem) {
+      setEditingContract(nextItem)
+      setModalInitialMode('edit')
+      showMessage(`Guardado OK — Avanzando a ${nextItem.building} ${nextItem.unitNumber}`, 'success')
+    } else {
+      setEditingContract(null)
+      showMessage('¡Última propiedad de la lista guardada!', 'success')
+    }
   }
 
   async function handleDelete(contractId: string, label: string) {
@@ -807,6 +852,56 @@ export function ArriendosManager({
             </select>
           </div>
         </div>
+
+        {/* Barra de Progreso y Filtro Rápido de Auditoría contra Contrato Físico */}
+        <div className="pt-3 border-t border-border/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
+              <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>Auditoría Física:</span>
+            </span>
+
+            {(
+              [
+                { id: 'TODOS', label: `Todas (${stats.total})` },
+                { id: 'PENDIENTES', label: `Pendientes (${stats.pendingAudit})` },
+                { id: 'REVISADOS', label: `Revisadas (${stats.audited})` },
+              ] as const
+            ).map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => {
+                  setFilterAudit(pill.id)
+                  setCurrentPage(1)
+                }}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                  filterAudit === pill.id
+                    ? pill.id === 'REVISADOS'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : pill.id === 'PENDIENTES'
+                        ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                        : 'bg-primary text-primary-foreground border-primary shadow-xs'
+                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-3 min-w-[200px]">
+            <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-300 rounded-full"
+                style={{ width: `${stats.auditPct}%` }}
+              />
+            </div>
+            <span className="text-[11px] font-bold text-foreground tabular-nums shrink-0">
+              {stats.audited}/{stats.total} ({stats.auditPct}%)
+            </span>
+          </div>
+        </div>
       </div>
 
       {/* Tabla Maestra Personalizable */}
@@ -956,11 +1051,35 @@ export function ArriendosManager({
                           <div className="text-[11px] text-muted-foreground mt-0.5">
                             Talca, Maule
                           </div>
-                          {!isVacant && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white mt-1.5 shadow-2xs">
-                              Propiedad OK
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                            {!isVacant && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-2xs">
+                                Propiedad OK
+                              </span>
+                            )}
+                            {c.isAudited && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                                title={
+                                  c.auditedAt
+                                    ? `Revisado el ${new Date(c.auditedAt).toLocaleDateString('es-CL')}${c.auditedBy ? ` por ${c.auditedBy}` : ''}`
+                                    : 'Contrato físico revisado'
+                                }
+                              >
+                                <ClipboardCheck className="w-3 h-3" />
+                                <span>Revisado</span>
+                              </span>
+                            )}
+                            {c.workOrders && c.workOrders.length > 0 && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20"
+                                title={`${c.workOrders.length} Orden(es) de Trabajo vinculadas`}
+                              >
+                                <Wrench className="w-2.5 h-2.5" />
+                                <span>{c.workOrders.length} OT</span>
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         {/* Ver Ficha y Editar con Lápiz */}
@@ -1134,6 +1253,18 @@ export function ArriendosManager({
                               {c.propertyType}
                             </span>
                             {c.rol && <span>ROL: {c.rol}</span>}
+                            {c.isAudited && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                <ClipboardCheck className="w-3 h-3" />
+                                <span>Rev.</span>
+                              </span>
+                            )}
+                            {c.workOrders && c.workOrders.length > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-primary">
+                                <Wrench className="w-2.5 h-2.5" />
+                                <span>{c.workOrders.length} OT</span>
+                              </span>
+                            )}
                           </div>
                         </td>
                       )}
@@ -1624,11 +1755,25 @@ export function ArriendosManager({
       {/* Modal de Ficha / Edición */}
       {(editingContract || isCreating) && (
         <ContractEditModal
+          key={editingContract?.id || 'new-contract'}
           contract={editingContract}
           companies={companies}
           buildings={buildings}
           initialMode={isCreating ? 'edit' : modalInitialMode}
           initialTab={modalInitialTab}
+          currentIndex={editingIndex >= 0 ? editingIndex : undefined}
+          totalCount={editingIndex >= 0 ? filteredContracts.length : undefined}
+          onNavigatePrev={
+            editingIndex > 0
+              ? () => setEditingContract(filteredContracts[editingIndex - 1])
+              : undefined
+          }
+          onNavigateNext={
+            editingIndex >= 0 && editingIndex < filteredContracts.length - 1
+              ? () => setEditingContract(filteredContracts[editingIndex + 1])
+              : undefined
+          }
+          onSaveAndNext={editingIndex >= 0 ? handleSaveAndNext : undefined}
           onClose={() => {
             setEditingContract(null)
             setIsCreating(false)

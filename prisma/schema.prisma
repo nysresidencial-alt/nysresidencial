@@ -179,12 +179,17 @@ model RentalContract {
   tenantPhone           String?       // Teléfono
   tenantEmail           String?       // Correo
   otherContactInfo      String?       // Otros datos
+  guarantorName         String?       // Nombre completo del aval / codeudor
+  guarantorRut          String?       // RUT del aval / codeudor
   guarantorRelation     String?       // Relación con arrendatario (Aval, Esposa, Hija, etc.)
   guarantorPhone        String?       // Teléfono contacto
   guarantorEmail        String?       // Correo contacto
   
-  // Valores base vigentes
+  // Valores base vigentes y condiciones de reajuste
   baseRent              Float         @default(0) // Valor arriendo base
+  adjustmentType        String?       // "IPC", "UF", "Fijo", "Sin Reajuste"
+  adjustmentFrequency   String?       // "Cada 3 meses", "Cada 6 meses", "Cada 12 meses", "Otro"
+  paymentDueDay         Int?          // Día límite de pago pactado (ej: 5)
   adjustmentPercentage  Float         @default(0) // % reajuste (ej: 0.035)
   adjustmentAmount      Float         @default(0) // Monto reajuste $
   totalRent             Float         @default(0) // Valor T / Arriendo final calculado
@@ -192,6 +197,12 @@ model RentalContract {
   expensesCharge        Float?        // Gastos Comunes Cargo
   expensesPayment       Float?        // Gastos Comunes Abono
   previousRent          Float?        // Arriendo anterior
+
+  // Control de auditoría contra contrato físico
+  isAudited             Boolean       @default(false)
+  auditedAt             DateTime?
+  auditedBy             String?
+  auditNotes            String?
   
   vouchers              LeaseVoucher[]
   workOrders            WorkOrder[]

@@ -22,16 +22,37 @@ import {
   Users,
   ShieldCheck,
   ChevronRight,
+  ChevronLeft,
   Clock,
   Info,
+  Wrench,
+  Eye,
+  Download,
+  ClipboardCheck,
+  Loader2,
 } from 'lucide-react'
 import { DatePickerField } from '@/components/ui/DatePickerField'
 import { ComboboxCustom } from '@/components/ui/ComboboxCustom'
 import {
   updateContractRecord,
   createContractRecord,
+  toggleContractAudit,
   ContractFormData,
 } from '@/app/admin/arriendos/actions'
+import {
+  WorkOrderPdfData,
+  downloadWorkOrderPdf,
+  formatWorkOrderDate,
+  formatWorkOrderMoney,
+} from '@/lib/work-order-pdf'
+import { WorkOrderPreviewModal } from './WorkOrderPreviewModal'
+
+export interface ContractWorkOrderSummary extends WorkOrderPdfData {
+  id: string
+  status: string
+  createdAt?: string
+  updatedAt?: string
+}
 
 export interface ContractItem {
   id: string
@@ -55,10 +76,15 @@ export interface ContractItem {
   tenantPhone: string | null
   tenantEmail: string | null
   otherContactInfo: string | null
+  guarantorName?: string | null
+  guarantorRut?: string | null
   guarantorRelation: string | null
   guarantorPhone: string | null
   guarantorEmail: string | null
   baseRent: number
+  adjustmentType?: string | null
+  adjustmentFrequency?: string | null
+  paymentDueDay?: number | null
   adjustmentPercentage: number
   adjustmentAmount: number
   totalRent: number
@@ -66,6 +92,10 @@ export interface ContractItem {
   expensesCharge: number | null
   expensesPayment: number | null
   previousRent: number | null
+  isAudited?: boolean
+  auditedAt?: string | Date | null
+  auditedBy?: string | null
+  auditNotes?: string | null
   company?: {
     id: string
     code: string
@@ -81,6 +111,7 @@ export interface ContractItem {
     year: number
     paymentDate: string | null
   } | null
+  workOrders?: ContractWorkOrderSummary[]
 }
 
 interface ContractEditModalProps {
@@ -89,9 +120,36 @@ interface ContractEditModalProps {
   buildings: string[]
   initialMode?: 'view' | 'edit'
   initialTab?: 'inmueble' | 'arrendatario' | 'valores'
+  currentIndex?: number
+  totalCount?: number
+  onNavigatePrev?: () => void
+  onNavigateNext?: () => void
+  onSaveAndNext?: (contract: any) => void
   onClose: () => void
   onSaved: (contract: any) => void
 }
+
+function parseClp(val: string | number | null | undefined): number {
+  if (typeof val === 'number') return Math.max(0, Math.round(val))
+  if (!val) return 0
+  const digits = String(val).replace(/\D/g, '')
+  if (!digits) return 0
+  return parseInt(digits, 10) || 0
+}
+
+function formatClpInput(val: number | string | null | undefined): string {
+  const num = parseClp(val)
+  if (!num) return ''
+  return num.toLocaleString('es-CL')
+}
+
+const ADJUSTMENT_TYPES = ['IPC', 'UF', 'Porcentaje Fijo', 'Sin Reajuste']
+const ADJUSTMENT_FREQUENCIES = [
+  'Cada 3 meses',
+  'Cada 6 meses',
+  'Cada 12 meses',
+  'Otro',
+]
 
 const PROPERTY_TYPES = [
   'Departamento',
@@ -125,6 +183,11 @@ export function ContractEditModal({
   buildings,
   initialMode,
   initialTab,
+  currentIndex,
+  totalCount,
+  onNavigatePrev,
+  onNavigateNext,
+  onSaveAndNext,
   onClose,
   onSaved,
 }: ContractEditModalProps) {
@@ -132,6 +195,8 @@ export function ContractEditModal({
   const [mode, setMode] = useState<'view' | 'edit'>(
     initialMode || (isEditing ? 'view' : 'edit')
   )
+  const [previewWorkOrder, setPreviewWorkOrder] = useState<ContractWorkOrderSummary | null>(null)
+  const [isTogglingAudit, setIsTogglingAudit] = useState(false)
 
   // Inmueble
   const [companyId, setCompanyId] = useState(contract?.companyId || companies[0]?.id || '')
@@ -151,6 +216,8 @@ export function ContractEditModal({
   const [otherContactInfo, setOtherContactInfo] = useState(contract?.otherContactInfo || '')
 
   // Aval / Garantía
+  const [guarantorName, setGuarantorName] = useState(contract?.guarantorName || '')
+  const [guarantorRut, setGuarantorRut] = useState(contract?.guarantorRut || '')
   const [guarantorRelation, setGuarantorRelation] = useState(contract?.guarantorRelation || '')
   const [guarantorPhone, setGuarantorPhone] = useState(contract?.guarantorPhone || '')
   const [guarantorEmail, setGuarantorEmail] = useState(contract?.guarantorEmail || '')
@@ -164,19 +231,26 @@ export function ContractEditModal({
   const [status, setStatus] = useState(contract?.status || 'Ocupado')
   const [newAssignee, setNewAssignee] = useState(contract?.newAssignee || '')
 
-  // Valores
-  const [baseRent, setBaseRent] = useState(contract?.baseRent?.toString() || '0')
+  // Valores y Reajuste (formateados con puntos de miles)
+  const [baseRent, setBaseRent] = useState(formatClpInput(contract?.baseRent))
+  const [adjustmentType, setAdjustmentType] = useState(contract?.adjustmentType || '')
+  const [adjustmentFrequency, setAdjustmentFrequency] = useState(contract?.adjustmentFrequency || '')
+  const [paymentDueDay, setPaymentDueDay] = useState(
+    contract?.paymentDueDay ? String(contract.paymentDueDay) : ''
+  )
   const [adjustmentPercent, setAdjustmentPercent] = useState(
     contract?.adjustmentPercentage !== undefined ? contract.adjustmentPercentage.toString() : '0'
   )
-  const [adjustmentAmount, setAdjustmentAmount] = useState(
-    contract?.adjustmentAmount !== undefined ? contract.adjustmentAmount.toString() : '0'
-  )
-  const [totalRent, setTotalRent] = useState(contract?.totalRent?.toString() || '0')
-  const [guaranteeAmount, setGuaranteeAmount] = useState(contract?.guaranteeAmount?.toString() || '')
-  const [expensesCharge, setExpensesCharge] = useState(contract?.expensesCharge?.toString() || '')
-  const [expensesPayment, setExpensesPayment] = useState(contract?.expensesPayment?.toString() || '')
-  const [previousRent, setPreviousRent] = useState(contract?.previousRent?.toString() || '')
+  const [adjustmentAmount, setAdjustmentAmount] = useState(formatClpInput(contract?.adjustmentAmount))
+  const [totalRent, setTotalRent] = useState(formatClpInput(contract?.totalRent))
+  const [guaranteeAmount, setGuaranteeAmount] = useState(formatClpInput(contract?.guaranteeAmount))
+  const [expensesCharge, setExpensesCharge] = useState(formatClpInput(contract?.expensesCharge))
+  const [expensesPayment, setExpensesPayment] = useState(formatClpInput(contract?.expensesPayment))
+  const [previousRent, setPreviousRent] = useState(formatClpInput(contract?.previousRent))
+
+  // Control de auditoría contra contrato físico
+  const [isAudited, setIsAudited] = useState<boolean>(Boolean(contract?.isAudited))
+  const [auditNotes, setAuditNotes] = useState<string>(contract?.auditNotes || '')
 
   const [activeTab, setActiveTab] = useState<'inmueble' | 'arrendatario' | 'valores'>(
     initialTab || 'inmueble'
@@ -186,21 +260,37 @@ export function ContractEditModal({
 
   // Recalcular reajuste y total
   function handleRecalculate() {
-    const base = parseFloat(baseRent) || 0
+    const base = parseClp(baseRent)
     const pct = parseFloat(adjustmentPercent) || 0
-    let adj = parseFloat(adjustmentAmount) || 0
+    let adj = parseClp(adjustmentAmount)
 
     if (pct > 0) {
       adj = Math.round(base * pct)
-      setAdjustmentAmount(adj.toString())
+      setAdjustmentAmount(formatClpInput(adj))
     }
 
     const tot = base + adj
-    setTotalRent(tot.toString())
+    setTotalRent(formatClpInput(tot))
   }
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault()
+  async function handleQuickAuditToggle(nextAudited: boolean) {
+    if (!contract) return
+    setIsTogglingAudit(true)
+    const res = await toggleContractAudit(contract.id, nextAudited)
+    setIsTogglingAudit(false)
+    if (res?.success) {
+      setIsAudited(Boolean(res.isAudited))
+      onSaved({
+        ...contract,
+        isAudited: res.isAudited,
+        auditedAt: res.auditedAt,
+        auditedBy: res.auditedBy,
+        auditNotes: res.auditNotes,
+      })
+    }
+  }
+
+  async function performSave(advanceNext: boolean) {
     setIsSaving(true)
     setError(null)
 
@@ -254,17 +344,24 @@ export function ContractEditModal({
       tenantPhone: tenantPhone.trim() || null,
       tenantEmail: tenantEmail.trim() || null,
       otherContactInfo: otherContactInfo.trim() || null,
+      guarantorName: guarantorName.trim() || null,
+      guarantorRut: guarantorRut.trim() || null,
       guarantorRelation: guarantorRelation.trim() || null,
       guarantorPhone: guarantorPhone.trim() || null,
       guarantorEmail: guarantorEmail.trim() || null,
-      baseRent: parseFloat(baseRent) || 0,
+      baseRent: parseClp(baseRent),
+      adjustmentType: adjustmentType.trim() || null,
+      adjustmentFrequency: adjustmentFrequency.trim() || null,
+      paymentDueDay: paymentDueDay ? parseInt(paymentDueDay, 10) || null : null,
       adjustmentPercentage: parseFloat(adjustmentPercent) || 0,
-      adjustmentAmount: parseFloat(adjustmentAmount) || 0,
-      totalRent: parseFloat(totalRent) || 0,
-      guaranteeAmount: guaranteeAmount ? parseFloat(guaranteeAmount) : null,
-      expensesCharge: expensesCharge ? parseFloat(expensesCharge) : null,
-      expensesPayment: expensesPayment ? parseFloat(expensesPayment) : null,
-      previousRent: previousRent ? parseFloat(previousRent) : null,
+      adjustmentAmount: parseClp(adjustmentAmount),
+      totalRent: parseClp(totalRent),
+      guaranteeAmount: guaranteeAmount.trim() ? parseClp(guaranteeAmount) : null,
+      expensesCharge: expensesCharge.trim() ? parseClp(expensesCharge) : null,
+      expensesPayment: expensesPayment.trim() ? parseClp(expensesPayment) : null,
+      previousRent: previousRent.trim() ? parseClp(previousRent) : null,
+      isAudited,
+      auditNotes: auditNotes.trim() || null,
     }
 
     let res: any
@@ -279,13 +376,27 @@ export function ContractEditModal({
     if (res?.error) {
       setError(res.error)
     } else {
-      onSaved(res.contract)
-      if (isEditing) {
-        setMode('view')
+      const mergedSaved = {
+        ...contract,
+        ...res.contract,
+        workOrders: contract?.workOrders || [],
+      }
+      if (advanceNext && onSaveAndNext) {
+        onSaveAndNext(mergedSaved)
       } else {
-        onClose()
+        onSaved(mergedSaved)
+        if (isEditing) {
+          setMode('view')
+        } else {
+          onClose()
+        }
       }
     }
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault()
+    await performSave(false)
   }
 
   const isVacant =
@@ -331,7 +442,34 @@ export function ContractEditModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            {/* Navegación rápida entre propiedades (Auditoría) */}
+            {contract && totalCount && totalCount > 1 && (
+              <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-full bg-background border border-border text-xs">
+                <button
+                  type="button"
+                  onClick={onNavigatePrev}
+                  disabled={!onNavigatePrev || currentIndex === 0}
+                  className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                  title="Propiedad anterior"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <span className="px-1.5 text-[11px] font-bold text-muted-foreground tabular-nums">
+                  {(currentIndex ?? 0) + 1} / {totalCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={onNavigateNext}
+                  disabled={!onNavigateNext || (currentIndex ?? 0) >= totalCount - 1}
+                  className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                  title="Siguiente propiedad"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Botón de alternar a modo Edición / Vista */}
             {contract && mode === 'view' && (
               <button
@@ -414,6 +552,61 @@ export function ContractEditModal({
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Banner de Estado de Auditoría contra Contrato Físico */}
+            <div
+              className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                contract.isAudited
+                  ? 'bg-emerald-500/10 border-emerald-500/30'
+                  : 'bg-amber-500/5 border-amber-500/25'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                <ClipboardCheck
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    contract.isAudited ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                />
+                <div className="text-xs">
+                  <div className="font-bold text-foreground">
+                    {contract.isAudited
+                      ? 'Contrato físico revisado y validado'
+                      : 'Pendiente de revisión contra contrato físico'}
+                  </div>
+                  {contract.isAudited && (contract.auditedAt || contract.auditedBy) && (
+                    <div className="text-[11px] text-muted-foreground mt-0.5">
+                      {contract.auditedAt
+                        ? `Revisado el ${new Date(contract.auditedAt).toLocaleDateString('es-CL')}`
+                        : ''}
+                      {contract.auditedBy ? ` por ${contract.auditedBy}` : ''}
+                    </div>
+                  )}
+                  {contract.auditNotes && (
+                    <div className="text-[11px] text-foreground/90 mt-1 italic">
+                      Nota auditoría: &ldquo;{contract.auditNotes}&rdquo;
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isTogglingAudit}
+                onClick={() => handleQuickAuditToggle(!contract.isAudited)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
+                  contract.isAudited
+                    ? 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                }`}
+              >
+                {isTogglingAudit ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>{contract.isAudited ? 'Desmarcar Revisión' : 'Marcar como Revisado'}</span>
+              </button>
             </div>
 
             {/* Cuadrícula de Secciones de la Ficha */}
@@ -557,6 +750,20 @@ export function ContractEditModal({
                     <span className="text-muted-foreground block text-[11px]">Garantía:</span>
                     <span className="text-foreground">{contract.guaranteeAmount ? `$${contract.guaranteeAmount.toLocaleString('es-CL')}` : '-'}</span>
                   </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">Tipo / Frecuencia Reajuste:</span>
+                    <span className="text-foreground font-semibold">
+                      {contract.adjustmentType || contract.adjustmentFrequency
+                        ? [contract.adjustmentType, contract.adjustmentFrequency].filter(Boolean).join(' · ')
+                        : 'Sin definir'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block text-[11px]">Día Límite de Pago:</span>
+                    <span className="text-foreground font-semibold">
+                      {contract.paymentDueDay ? `Día ${contract.paymentDueDay} de cada mes` : 'Sin definir'}
+                    </span>
+                  </div>
                   <div className="col-span-2 pt-1 border-t border-border/50">
                     <span className="text-muted-foreground block text-[11px]">Gastos Comunes:</span>
                     <span className="text-foreground">
@@ -655,6 +862,14 @@ export function ContractEditModal({
                     </span>
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       <div>
+                        <span className="text-muted-foreground block">Nombre Aval:</span>
+                        <span className="font-semibold text-foreground">{contract.guarantorName || 'No registrado'}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block">RUT Aval:</span>
+                        <span className="font-mono font-semibold text-foreground">{contract.guarantorRut || 'Sin RUT'}</span>
+                      </div>
+                      <div>
                         <span className="text-muted-foreground block">Relación:</span>
                         <span className="font-semibold text-foreground">{contract.guarantorRelation || 'No especificada'}</span>
                       </div>
@@ -671,6 +886,86 @@ export function ContractEditModal({
                 </div>
               </div>
 
+            </div>
+
+            {/* SECCIÓN 5: HISTORIAL DE MANTENCIONES (ÓRDENES DE TRABAJO ADOSADAS) */}
+            <div className="bg-card border border-border rounded-2xl p-5 shadow-2xs space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
+                <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
+                  <Wrench className="w-4 h-4 shrink-0" />
+                  <span>
+                    5. Historial de Mantenciones / Órdenes de Trabajo ({contract.workOrders?.length || 0})
+                  </span>
+                </div>
+                {contract.workOrders && contract.workOrders.length > 0 && (
+                  <span className="text-xs font-bold text-foreground bg-muted/50 px-2.5 py-1 rounded-lg border border-border">
+                    Total mantenciones:{' '}
+                    {formatWorkOrderMoney(
+                      contract.workOrders
+                        .filter((wo) => wo.status !== 'Anulada')
+                        .reduce((sum, wo) => sum + (Number(wo.totalCost) || 0), 0)
+                    )}
+                  </span>
+                )}
+              </div>
+
+              {!contract.workOrders || contract.workOrders.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-2">
+                  No hay Órdenes de Trabajo vinculadas a esta propiedad todavía. Cuando Mantención cree una OT seleccionando esta propiedad desde el buscador, aparecerá automáticamente aquí con su PDF descargable.
+                </p>
+              ) : (
+                <div className="divide-y divide-border border border-border rounded-xl overflow-hidden">
+                  {contract.workOrders.map((wo) => (
+                    <div
+                      key={wo.id}
+                      className="p-3 bg-background hover:bg-muted/30 transition-colors flex flex-wrap items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-md bg-primary/10 text-primary font-black text-[11px]">
+                            OT N° {wo.orderNumber}
+                          </span>
+                          <span className="text-[11px] font-semibold text-muted-foreground">
+                            {formatWorkOrderDate(wo.startDate) || 'Sin fecha'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-border bg-muted/50 text-foreground">
+                            {wo.status}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-foreground line-clamp-2">
+                          {wo.description}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {wo.providerName ? `Maestro: ${wo.providerName}` : 'Sin maestro asignado'}
+                          {wo.billedTo ? ` · Cargo: ${wo.billedTo}` : ''}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-black text-sm text-foreground mr-1">
+                          {formatWorkOrderMoney(wo.totalCost)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewWorkOrder(wo)}
+                          className="p-1.5 rounded-lg border border-border bg-card hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
+                          title="Ver Orden de Trabajo"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => downloadWorkOrderPdf(wo)}
+                          className="p-1.5 rounded-lg border border-border bg-card hover:bg-emerald-500/10 hover:text-emerald-600 transition-colors cursor-pointer"
+                          title="Descargar PDF"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Footer de Ficha */}
@@ -1008,6 +1303,30 @@ export function ContractEditModal({
                       Aval / Contacto Adicional
                     </span>
 
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-foreground">Nombre Completo del Aval / Codeudor</label>
+                        <input
+                          type="text"
+                          value={guarantorName}
+                          onChange={(e) => setGuarantorName(e.target.value)}
+                          placeholder="Ej: Juan Pérez González"
+                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-foreground">RUT del Aval</label>
+                        <input
+                          type="text"
+                          value={guarantorRut}
+                          onChange={(e) => setGuarantorRut(e.target.value)}
+                          placeholder="Ej: 12.345.678-9"
+                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                        />
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Relación con Arrendatario</label>
@@ -1099,6 +1418,51 @@ export function ContractEditModal({
                       options={STATUS_OPTIONS}
                       placeholder="Selecciona estado..."
                     />
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground">Tipo de Reajuste</label>
+                      <select
+                        value={adjustmentType}
+                        onChange={(e) => setAdjustmentType(e.target.value)}
+                        className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground font-semibold focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                      >
+                        <option value="">-- Sin definir --</option>
+                        {ADJUSTMENT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground">Frecuencia de Reajuste</label>
+                      <select
+                        value={adjustmentFrequency}
+                        onChange={(e) => setAdjustmentFrequency(e.target.value)}
+                        className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground font-semibold focus:ring-2 focus:ring-primary/20 cursor-pointer"
+                      >
+                        <option value="">-- Sin definir --</option>
+                        {ADJUSTMENT_FREQUENCIES.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground">Día Límite de Pago</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={paymentDueDay}
+                        onChange={(e) => setPaymentDueDay(e.target.value)}
+                        placeholder="Ej: 5"
+                        className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                      />
+                    </div>
                   </div>
 
                   {/* Checkbox Prórroga Automática */}
@@ -1136,12 +1500,17 @@ export function ContractEditModal({
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Arriendo 2026 / Base ($)</label>
-                        <input
-                          type="number"
-                          value={baseRent}
-                          onChange={(e) => setBaseRent(e.target.value)}
-                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground font-semibold focus:ring-2 focus:ring-primary/20"
-                        />
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">$</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={baseRent}
+                            onChange={(e) => setBaseRent(formatClpInput(e.target.value))}
+                            placeholder="0"
+                            className="w-full py-2 pl-7 pr-3 text-sm tabular-nums bg-background border border-border rounded-xl text-foreground font-semibold focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
                       </div>
 
                       <div className="space-y-1.5">
@@ -1157,76 +1526,134 @@ export function ContractEditModal({
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Monto Reajuste ($)</label>
-                        <input
-                          type="number"
-                          value={adjustmentAmount}
-                          onChange={(e) => setAdjustmentAmount(e.target.value)}
-                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                        />
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">$</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={adjustmentAmount}
+                            onChange={(e) => setAdjustmentAmount(formatClpInput(e.target.value))}
+                            placeholder="0"
+                            className="w-full py-2 pl-7 pr-3 text-sm tabular-nums bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Total Arriendo / Valor T ($)</label>
-                        <input
-                          type="number"
-                          value={totalRent}
-                          onChange={(e) => setTotalRent(e.target.value)}
-                          className="w-full py-2 px-3 text-sm bg-primary/10 border border-primary/30 rounded-xl text-primary font-black focus:ring-2 focus:ring-primary/20"
-                        />
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-black text-primary select-none">$</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={totalRent}
+                            onChange={(e) => setTotalRent(formatClpInput(e.target.value))}
+                            placeholder="0"
+                            className="w-full py-2 pl-7 pr-3 text-sm tabular-nums bg-primary/10 border border-primary/30 rounded-xl text-primary font-black focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-border">
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Monto Garantía ($)</label>
-                        <input
-                          type="number"
-                          value={guaranteeAmount}
-                          onChange={(e) => setGuaranteeAmount(e.target.value)}
-                          placeholder="Opcional"
-                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                        />
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">$</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={guaranteeAmount}
+                            onChange={(e) => setGuaranteeAmount(formatClpInput(e.target.value))}
+                            placeholder="Opcional"
+                            className="w-full py-2 pl-7 pr-3 text-sm tabular-nums bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Gastos Comunes Cargo ($)</label>
-                        <input
-                          type="number"
-                          value={expensesCharge}
-                          onChange={(e) => setExpensesCharge(e.target.value)}
-                          placeholder="Opcional"
-                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                        />
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">$</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={expensesCharge}
+                            onChange={(e) => setExpensesCharge(formatClpInput(e.target.value))}
+                            placeholder="Opcional"
+                            className="w-full py-2 pl-7 pr-3 text-sm tabular-nums bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Gastos Comunes Abono ($)</label>
-                        <input
-                          type="number"
-                          value={expensesPayment}
-                          onChange={(e) => setExpensesPayment(e.target.value)}
-                          placeholder="Opcional"
-                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                        />
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">$</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={expensesPayment}
+                            onChange={(e) => setExpensesPayment(formatClpInput(e.target.value))}
+                            placeholder="Opcional"
+                            className="w-full py-2 pl-7 pr-3 text-sm tabular-nums bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-semibold text-foreground">Arriendo Anterior / 20252 ($)</label>
-                        <input
-                          type="number"
-                          value={previousRent}
-                          onChange={(e) => setPreviousRent(e.target.value)}
-                          placeholder="Opcional"
-                          className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                        />
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted-foreground select-none">$</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={previousRent}
+                            onChange={(e) => setPreviousRent(formatClpInput(e.target.value))}
+                            placeholder="Opcional"
+                            className="w-full py-2 pl-7 pr-3 text-sm tabular-nums bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
               )}
 
+              {/* Control de Auditoría Física (visible en todas las pestañas) */}
+              <div
+                className={`p-3.5 rounded-2xl border space-y-2.5 transition-colors ${
+                  isAudited
+                    ? 'bg-emerald-500/10 border-emerald-500/30'
+                    : 'bg-muted/25 border-border'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <label className="inline-flex items-center gap-2.5 cursor-pointer select-none shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={isAudited}
+                      onChange={(e) => setIsAudited(e.target.checked)}
+                      className="w-4 h-4 rounded border-border text-emerald-600 focus:ring-emerald-500/30 cursor-pointer"
+                    />
+                    <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <ClipboardCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <span>Marcar contrato como Revisado / Auditado contra físico</span>
+                    </span>
+                  </label>
+
+                  <input
+                    type="text"
+                    value={auditNotes}
+                    onChange={(e) => setAuditNotes(e.target.value)}
+                    placeholder="Nota rápida de auditoría (opcional: ej. OK, falta anexo...)"
+                    className="flex-1 py-1.5 px-3 text-xs bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                  />
+                </div>
+              </div>
+
               {/* Footer del Modal en Edición */}
-              <div className="pt-4 border-t border-border flex items-center justify-between">
+              <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -1238,20 +1665,42 @@ export function ContractEditModal({
                   {isEditing ? 'Cancelar y Volver a Ficha' : 'Cancelar'}
                 </button>
 
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-primary-foreground font-bold text-sm rounded-xl hover:bg-primary/90 transition-all shadow-md cursor-pointer disabled:opacity-50"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{isSaving ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Crear Propiedad')}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary/10 text-primary border border-primary/30 font-bold text-xs sm:text-sm rounded-xl hover:bg-primary/20 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{isSaving ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Crear Propiedad')}</span>
+                  </button>
+
+                  {isEditing && onSaveAndNext && totalCount && (currentIndex ?? 0) < totalCount - 1 && (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => performSave(true)}
+                      className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-primary text-primary-foreground font-bold text-xs sm:text-sm rounded-xl hover:bg-primary/90 transition-all shadow-md cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{isSaving ? 'Guardando...' : 'Guardar y Siguiente'}</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
           </>
         )}
 
       </div>
+
+      {/* Modal de Vista Previa / PDF de Orden de Trabajo vinculada */}
+      {previewWorkOrder && (
+        <WorkOrderPreviewModal
+          order={previewWorkOrder}
+          onClose={() => setPreviewWorkOrder(null)}
+        />
+      )}
     </div>
   )
 }
