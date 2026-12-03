@@ -10,6 +10,7 @@ import {
   Camera,
   Map,
   Ban,
+  Images,
 } from 'lucide-react'
 
 interface PropertyGalleryProps {
@@ -36,11 +37,13 @@ export function PropertyGallery({
   const [currentIndex, setCurrentIndex] = useState(0)
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
-  const activeList = activeTab === 'planos' && cleanBlueprints.length > 0
-    ? cleanBlueprints
-    : cleanImages
+  const activeList =
+    activeTab === 'planos' && cleanBlueprints.length > 0
+      ? cleanBlueprints
+      : cleanImages
 
-  const safeIndex = activeList.length > 0 ? Math.min(currentIndex, activeList.length - 1) : 0
+  const safeIndex =
+    activeList.length > 0 ? Math.min(currentIndex, activeList.length - 1) : 0
   const currentSrc = activeList[safeIndex]
 
   const goPrev = useCallback(() => {
@@ -74,6 +77,16 @@ export function PropertyGallery({
     setCurrentIndex(0)
   }
 
+  // Hasta 4 fotos laterales para el mosaico profesional en escritorio
+  const showSideMosaic = activeList.length >= 3 && activeTab === 'fotos'
+  const sideTiles = showSideMosaic
+    ? Array.from({ length: Math.min(4, activeList.length - 1) }, (_, offset) => {
+        const idx = (safeIndex + 1 + offset) % activeList.length
+        return { src: activeList[idx], index: idx }
+      })
+    : []
+  const remainingPhotosCount = Math.max(0, activeList.length - 5)
+
   return (
     <div className="mb-8 space-y-3">
       {/* Selector Fotos / Planos si existen planos */}
@@ -106,98 +119,163 @@ export function PropertyGallery({
         </div>
       )}
 
-      {/* Imagen Principal */}
-      <div className="relative h-[380px] sm:h-[480px] md:h-[560px] w-full rounded-2xl overflow-hidden bg-muted border border-border group">
-        {currentSrc ? (
-          <Image
-            src={currentSrc}
-            alt={`${title} - Imagen ${safeIndex + 1}`}
-            fill
-            unoptimized
-            onClick={() => setLightboxOpen(true)}
-            className={`${
-              activeTab === 'planos' ? 'object-contain bg-white p-4' : 'object-cover'
-            } cursor-zoom-in transition-all duration-300 ${
-              isUnavailable && activeTab === 'fotos'
-                ? 'grayscale-[60%] contrast-75 brightness-90'
-                : ''
-            }`}
-          />
-        ) : (
-          <div className="w-full h-full bg-zinc-800 flex items-center justify-center text-zinc-400 text-sm">
-            Sin imagen disponible
-          </div>
-        )}
+      {/* Bloque Principal (Mosaico Editorial 8+4 en escritorio / Visor equilibrado en móvil) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
+        {/* Foto Activa Principal (sin zoom excesivo ni recortes) */}
+        <div
+          className={`relative h-[320px] sm:h-[400px] lg:h-[440px] w-full rounded-2xl overflow-hidden bg-zinc-950 border border-border group ${
+            showSideMosaic ? 'lg:col-span-8' : 'lg:col-span-12'
+          }`}
+        >
+          {currentSrc ? (
+            <>
+              {/* Fondo difuminado ambiental sutil para rellenar proporciones sin bordes bruscos */}
+              {activeTab === 'fotos' && (
+                <Image
+                  src={currentSrc}
+                  alt=""
+                  fill
+                  unoptimized
+                  aria-hidden="true"
+                  className="object-cover scale-110 blur-2xl opacity-45 brightness-75 pointer-events-none select-none"
+                />
+              )}
 
-        {/* Badge central si no está disponible */}
-        {isUnavailable && activeTab === 'fotos' && (
-          <div className="absolute inset-0 bg-black/55 backdrop-blur-[1px] flex items-center justify-center z-10 pointer-events-none">
-            <span className="px-5 py-2.5 text-sm sm:text-base font-black tracking-widest text-white bg-rose-950/95 border-2 border-rose-500/80 rounded-full shadow-2xl uppercase flex items-center gap-2">
-              <Ban className="w-5 h-5 text-rose-400 shrink-0" />
-              <span>{statusLabel.toUpperCase()}</span>
-            </span>
-          </div>
-        )}
+              {/* Imagen completa nítida sin recorte */}
+              <Image
+                src={currentSrc}
+                alt={`${title} - Imagen ${safeIndex + 1}`}
+                fill
+                unoptimized
+                onClick={() => setLightboxOpen(true)}
+                className={`relative z-10 object-contain cursor-zoom-in transition-all duration-300 ${
+                  activeTab === 'planos' ? 'bg-white p-4' : ''
+                } ${
+                  isUnavailable && activeTab === 'fotos'
+                    ? 'grayscale-[60%] contrast-75 brightness-90'
+                    : ''
+                }`}
+              />
+            </>
+          ) : (
+            <div className="w-full h-full bg-zinc-800 flex items-center justify-center text-zinc-400 text-sm">
+              Sin imagen disponible
+            </div>
+          )}
 
-        {/* Contador + Botón pantalla completa (esquina superior izquierda/derecha) */}
-        {activeList.length > 0 && (
-          <div className="absolute top-4 left-4 right-4 flex items-center justify-between z-20 pointer-events-none">
-            <span className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md text-white text-xs font-bold shadow-md">
-              <Camera className="w-3.5 h-3.5" />
-              <span>
-                {safeIndex + 1} / {activeList.length}
+          {/* Badge central si no está disponible */}
+          {isUnavailable && activeTab === 'fotos' && (
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-[1px] flex items-center justify-center z-20 pointer-events-none">
+              <span className="px-5 py-2.5 text-sm sm:text-base font-black tracking-widest text-white bg-rose-950/95 border-2 border-rose-500/80 rounded-full shadow-2xl uppercase flex items-center gap-2">
+                <Ban className="w-5 h-5 text-rose-400 shrink-0" />
+                <span>{statusLabel.toUpperCase()}</span>
               </span>
-            </span>
+            </div>
+          )}
 
-            <button
-              type="button"
-              onClick={() => setLightboxOpen(true)}
-              className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md text-white text-xs font-bold shadow-md transition-colors cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Ver pantalla completa</span>
-            </button>
+          {/* Controles superiores: Contador + Pantalla completa */}
+          {activeList.length > 0 && (
+            <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between z-20 pointer-events-none">
+              <span className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md text-white text-xs font-bold shadow-md">
+                <Camera className="w-3.5 h-3.5" />
+                <span>
+                  {safeIndex + 1} / {activeList.length}
+                </span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-md text-white text-xs font-bold shadow-md transition-colors cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Ampliar</span>
+              </button>
+            </div>
+          )}
+
+          {/* Flechas anterior / siguiente */}
+          {activeList.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  goPrev()
+                }}
+                aria-label="Imagen anterior"
+                className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white backdrop-blur-sm flex items-center justify-center shadow-lg transition-all cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  goNext()
+                }}
+                aria-label="Imagen siguiente"
+                className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/55 hover:bg-black/80 text-white backdrop-blur-sm flex items-center justify-center shadow-lg transition-all cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          {/* Precio destacado */}
+          <div className="absolute bottom-3.5 right-3.5 sm:bottom-4 sm:right-4 z-20 bg-background/95 backdrop-blur-md px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl shadow-lg border border-border">
+            <p className="text-lg sm:text-2xl font-extrabold tracking-tight">{formattedPrice}</p>
+          </div>
+        </div>
+
+        {/* Mosaico lateral 2x2 en escritorio */}
+        {showSideMosaic && (
+          <div className="hidden lg:grid lg:col-span-4 grid-cols-2 grid-rows-2 gap-2.5 h-[440px]">
+            {sideTiles.map((tile, tilePos) => {
+              const isLastTile = tilePos === sideTiles.length - 1 && remainingPhotosCount > 0
+              return (
+                <button
+                  key={`tile-${tile.src}-${tilePos}`}
+                  type="button"
+                  onClick={() => {
+                    if (isLastTile) {
+                      setLightboxOpen(true)
+                    } else {
+                      setCurrentIndex(tile.index)
+                    }
+                  }}
+                  className="relative w-full h-full rounded-xl overflow-hidden bg-muted border border-border group cursor-pointer"
+                  title={isLastTile ? 'Ver todas las fotos' : `Ver foto ${tile.index + 1}`}
+                >
+                  <Image
+                    src={tile.src}
+                    alt={`${title} - Vista ${tile.index + 1}`}
+                    fill
+                    unoptimized
+                    className={`object-cover transition-transform duration-300 group-hover:scale-105 ${
+                      isUnavailable ? 'grayscale-[60%] brightness-90' : ''
+                    }`}
+                  />
+
+                  {isLastTile ? (
+                    <div className="absolute inset-0 bg-black/55 group-hover:bg-black/65 transition-colors flex flex-col items-center justify-center text-white gap-1">
+                      <Images className="w-5 h-5" />
+                      <span className="text-sm font-extrabold">+{remainingPhotosCount} fotos</span>
+                    </div>
+                  ) : (
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/15 transition-colors" />
+                  )}
+                </button>
+              )
+            })}
           </div>
         )}
-
-        {/* Flechas anterior / siguiente */}
-        {activeList.length > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                goPrev()
-              }}
-              aria-label="Imagen anterior"
-              className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/55 hover:bg-black/80 text-white backdrop-blur-sm flex items-center justify-center shadow-lg transition-all cursor-pointer"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                goNext()
-              }}
-              aria-label="Imagen siguiente"
-              className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/55 hover:bg-black/80 text-white backdrop-blur-sm flex items-center justify-center shadow-lg transition-all cursor-pointer"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </button>
-          </>
-        )}
-
-        {/* Precio destacado */}
-        <div className="absolute bottom-4 right-4 sm:bottom-6 sm:right-6 z-20 bg-background/90 backdrop-blur-md px-4 py-2 sm:px-6 sm:py-3 rounded-xl shadow-lg border border-border">
-          <p className="text-xl sm:text-3xl font-bold">{formattedPrice}</p>
-        </div>
       </div>
 
       {/* Tira de Miniaturas */}
       {activeList.length > 1 && (
-        <div className="flex items-center gap-2.5 overflow-x-auto pb-1.5 scrollbar-thin">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-thin">
           {activeList.map((src, idx) => {
             const isActive = idx === safeIndex
             return (
@@ -205,9 +283,9 @@ export function PropertyGallery({
                 key={`${src}-${idx}`}
                 type="button"
                 onClick={() => setCurrentIndex(idx)}
-                className={`relative w-20 h-16 sm:w-28 sm:h-20 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer bg-muted ${
+                className={`relative w-18 h-14 sm:w-24 sm:h-16 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer bg-muted ${
                   isActive
-                    ? 'border-primary ring-2 ring-primary/30 scale-[1.02] opacity-100'
+                    ? 'border-primary ring-2 ring-primary/30 opacity-100'
                     : 'border-transparent opacity-65 hover:opacity-100 hover:border-border'
                 }`}
                 title={`Ver imagen ${idx + 1}`}
@@ -217,7 +295,9 @@ export function PropertyGallery({
                   alt={`${title} miniatura ${idx + 1}`}
                   fill
                   unoptimized
-                  className={activeTab === 'planos' ? 'object-contain bg-white p-1' : 'object-cover'}
+                  className={
+                    activeTab === 'planos' ? 'object-contain bg-white p-1' : 'object-cover'
+                  }
                 />
               </button>
             )
