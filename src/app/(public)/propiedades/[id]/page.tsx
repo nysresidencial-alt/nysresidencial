@@ -2,8 +2,9 @@ import { notFound } from 'next/navigation'
 import prisma from '@/lib/db'
 import Image from 'next/image'
 import { Badge } from '@/components/ui/badge'
-import { Bed, Bath, Square, MapPin, Car, Box, AlertCircle, Ban } from 'lucide-react'
+import { Bed, Bath, Square, MapPin, Car, Box, AlertCircle, Ban, ExternalLink } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
+import { resolveGoogleMapsEmbedUrl } from '@/lib/google-maps'
 import type { Metadata } from 'next'
 
 export const dynamic = 'force-dynamic'
@@ -74,6 +75,12 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
 
   const isUnavailable = !property.isAvailable
   const statusLabel = property.availabilityStatus || 'No Disponible'
+
+  const fallbackAddress = [property.address, property.sector, property.city, 'Chile']
+    .filter(Boolean)
+    .join(', ')
+  const { embedUrl: mapEmbedUrl, externalUrl: mapExternalUrl } =
+    await resolveGoogleMapsEmbedUrl(property.googleMapsLink, fallbackAddress)
 
   const propertyJsonLd = {
     '@context': 'https://schema.org',
@@ -248,7 +255,19 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
 
             {/* Location Map */}
             <section className="bg-card border border-border rounded-xl p-6">
-              <h2 className="text-2xl font-bold mb-4">Ubicación</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="text-2xl font-bold">Ubicación</h2>
+                <a
+                  href={mapExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20 transition-colors"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>Abrir en Google Maps</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
               <div className="h-96 w-full rounded-lg overflow-hidden border border-border">
                 <iframe
                   width="100%"
@@ -256,11 +275,8 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
                   style={{ border: 0 }}
                   loading="lazy"
                   allowFullScreen
-                  src={property.googleMapsLink || `https://maps.google.com/maps?q=${encodeURIComponent(
-                    (property.address ? property.address + ', ' : '') + 
-                    property.sector + ', ' + 
-                    property.city + ', Chile'
-                  )}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
+                  referrerPolicy="no-referrer-when-downgrade"
+                  src={mapEmbedUrl}
                 ></iframe>
               </div>
               <p className="text-sm text-muted-foreground mt-4">
