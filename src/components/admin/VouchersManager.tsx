@@ -38,6 +38,7 @@ import {
   Briefcase,
   Loader2,
   Sparkles,
+  FileStack,
 } from 'lucide-react'
 import { VoucherDetail, VoucherPrintModal } from './VoucherPrintModal'
 import { VoucherEditModal } from './VoucherEditModal'
@@ -45,6 +46,7 @@ import { VoucherStatusModal } from './VoucherStatusModal'
 import { PaymentDateModal } from './PaymentDateModal'
 import { InvoiceEditModal } from './InvoiceEditModal'
 import { VoucherEmailModal } from './VoucherEmailModal'
+import { OwnerSummaryVoucherModal } from './OwnerSummaryVoucherModal'
 import { generateMonthVouchers, assignVoucherReceiptNumber, autoAssignMissingReceipts } from '@/app/admin/vouchers/actions'
 
 interface VouchersManagerProps {
@@ -160,6 +162,7 @@ export function VouchersManager({
   const [paymentDateVoucher, setPaymentDateVoucher] = useState<VoucherDetail | null>(null)
   const [invoiceEditingVoucher, setInvoiceEditingVoucher] = useState<VoucherDetail | null>(null)
   const [emailSendingVoucher, setEmailSendingVoucher] = useState<VoucherDetail | null>(null)
+  const [showOwnerSummaryModal, setShowOwnerSummaryModal] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
 
@@ -648,6 +651,17 @@ export function VouchersManager({
               <Plus className="w-3.5 h-3.5" />
             )}
             <span>Aperturar {MONTH_NAMES_TITLE[targetApertureMonth] || targetApertureMonth}</span>
+          </button>
+
+          {/* Botón Resumen Masivo por Asignatario (PDF / Excel) */}
+          <button
+            type="button"
+            onClick={() => setShowOwnerSummaryModal(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary text-xs font-extrabold transition-all shadow-2xs cursor-pointer"
+            title="Generar PDF masivo resumido con 1 hoja por cada Nuevo Asignatario / Propietario"
+          >
+            <FileStack className="w-3.5 h-3.5" />
+            <span>Resumen Asignatarios (PDF)</span>
           </button>
 
           {/* Botón Exportar */}
@@ -2042,6 +2056,20 @@ export function VouchersManager({
               type: 'success',
             })
           }}
+        />
+      )}
+      {/* MODAL DE RESUMEN MASIVO POR ASIGNATARIO (PDF / EXCEL) */}
+      {showOwnerSummaryModal && (
+        <OwnerSummaryVoucherModal
+          vouchers={filteredVouchers}
+          periodLabel={
+            selectedMonths.length === 1
+              ? `${selectedMonths[0]} ${filterYear}`
+              : selectedMonths.length > 1
+                ? `${selectedMonths.join(', ')} ${filterYear}`
+                : `AÑO ${filterYear}`
+          }
+          onClose={() => setShowOwnerSummaryModal(false)}
         />
       )}
     </div>
