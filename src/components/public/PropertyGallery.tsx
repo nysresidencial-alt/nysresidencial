@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import Image from 'next/image'
 import {
   ChevronLeft,
@@ -36,6 +36,9 @@ export function PropertyGallery({
   const [activeTab, setActiveTab] = useState<'fotos' | 'planos'>('fotos')
   const [currentIndex, setCurrentIndex] = useState(0)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [mainLoaded, setMainLoaded] = useState(false)
+  const touchStartX = useRef<number | null>(null)
+  const touchStartY = useRef<number | null>(null)
 
   const activeList =
     activeTab === 'planos' && cleanBlueprints.length > 0
@@ -46,6 +49,10 @@ export function PropertyGallery({
     activeList.length > 0 ? Math.min(currentIndex, activeList.length - 1) : 0
   const currentSrc = activeList[safeIndex]
 
+  useEffect(() => {
+    setMainLoaded(false)
+  }, [currentSrc])
+
   const goPrev = useCallback(() => {
     if (activeList.length <= 1) return
     setCurrentIndex((prev) => (prev - 1 + activeList.length) % activeList.length)
@@ -55,6 +62,24 @@ export function PropertyGallery({
     if (activeList.length <= 1) return
     setCurrentIndex((prev) => (prev + 1) % activeList.length)
   }, [activeList.length])
+
+  function handleTouchStart(e: React.TouchEvent) {
+    touchStartX.current = e.touches[0].clientX
+    touchStartY.current = e.touches[0].clientY
+  }
+
+  function handleTouchEnd(e: React.TouchEvent) {
+    if (touchStartX.current === null || touchStartY.current === null) return
+    const deltaX = e.changedTouches[0].clientX - touchStartX.current
+    const deltaY = e.changedTouches[0].clientY - touchStartY.current
+    touchStartX.current = null
+    touchStartY.current = null
+    // Solo disparar swipe si el gesto es predominantemente horizontal (> 40px)
+    if (Math.abs(deltaX) > 40 && Math.abs(deltaX) > Math.abs(deltaY)) {
+      if (deltaX < 0) goNext()
+      else goPrev()
+    }
+  }
 
   // Navegación por teclado cuando está abierto el visor en pantalla completa
   useEffect(() => {
@@ -121,14 +146,21 @@ export function PropertyGallery({
 
       {/* Bloque Principal (Mosaico Editorial 8+4 en escritorio / Visor equilibrado en móvil) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-        {/* Foto Activa Principal (sin zoom excesivo ni recortes) */}
+        {/* Foto Activa Principal (sin zoom excesivo ni recortes + swipe táctil en celular) */}
         <div
-          className={`relative h-[320px] sm:h-[400px] lg:h-[440px] w-full rounded-2xl overflow-hidden bg-zinc-950 border border-border group ${
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          className={`relative h-[280px] sm:h-[390px] lg:h-[440px] w-full rounded-2xl overflow-hidden bg-zinc-950 border border-border group select-none ${
             showSideMosaic ? 'lg:col-span-8' : 'lg:col-span-12'
           }`}
         >
           {currentSrc ? (
             <>
+              {/* Shimmer mientras carga la imagen */}
+              {!mainLoaded && (
+                <div className="absolute inset-0 bg-zinc-900 animate-pulse z-10" />
+              )}
+
               {/* Fondo difuminado ambiental sutil para rellenar proporciones sin bordes bruscos */}
               {activeTab === 'fotos' && (
                 <Image
@@ -137,7 +169,7 @@ export function PropertyGallery({
                   fill
                   unoptimized
                   aria-hidden="true"
-                  className="object-cover scale-110 blur-2xl opacity-45 brightness-75 pointer-events-none select-none"
+                  className="object-cover scale-110 blur-2xl opacity-45 brightness-75 pointer-events-none select-none transition-opacity duration-300"
                 />
               )}
 
@@ -147,10 +179,11 @@ export function PropertyGallery({
                 alt={`${title} - Imagen ${safeIndex + 1}`}
                 fill
                 unoptimized
+                onLoad={() => setMainLoaded(true)}
                 onClick={() => setLightboxOpen(true)}
-                className={`relative z-10 object-contain cursor-zoom-in transition-all duration-300 ${
-                  activeTab === 'planos' ? 'bg-white p-4' : ''
-                } ${
+                className={`relative z-10 object-contain cursor-zoom-in transition-opacity duration-300 ${
+                  mainLoaded ? 'opacity-100' : 'opacity-0'
+                } ${activeTab === 'planos' ? 'bg-white p-4' : ''} ${
                   isUnavailable && activeTab === 'fotos'
                     ? 'grayscale-[60%] contrast-75 brightness-90'
                     : ''
@@ -332,9 +365,11 @@ export function PropertyGallery({
             </button>
           </div>
 
-          {/* Imagen central sin recorte */}
+          {/* Imagen central sin recorte (con swipe táctil) */}
           <div
-            className="relative flex-1 flex items-center justify-center px-4 sm:px-16 pb-4 min-h-0"
+            className="relative flex-1 flex items-center justify-center px-3 sm:px-16 pb-4 min-h-0"
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative w-full h-full max-w-6xl">

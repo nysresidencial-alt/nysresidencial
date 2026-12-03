@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useRef, useEffect } from 'react'
-import { Share2, Link2, Check, Mail, ExternalLink } from 'lucide-react'
+import { Share2, Link2, Check, Mail, ExternalLink, MessageSquare } from 'lucide-react'
 
 interface SharePropertyButtonsProps {
   propertyId: string
@@ -11,7 +11,7 @@ interface SharePropertyButtonsProps {
   formattedPrice: string
   locationText: string
   specsSummary?: string
-  variant?: 'header' | 'sidebar'
+  variant?: 'header' | 'sidebar' | 'mobile-sticky'
 }
 
 function WhatsAppIcon({ className = 'w-4 h-4' }: { className?: string }) {
@@ -137,6 +137,43 @@ export function SharePropertyButtons({
       'noopener,noreferrer'
     )
     setMenuOpen(false)
+  }
+
+  if (variant === 'mobile-sticky') {
+    return (
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-background/95 backdrop-blur-md border-t border-border px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.08)]">
+        <div className="max-w-xl mx-auto flex items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block leading-none">
+              {operation}
+            </span>
+            <span className="text-base sm:text-lg font-black text-foreground tracking-tight truncate block">
+              {formattedPrice}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleWhatsAppShare}
+              aria-label="Compartir por WhatsApp"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1fb85a] text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+            >
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span className="hidden xs:inline">WhatsApp</span>
+            </button>
+
+            <a
+              href="#contacto-propiedad"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-sm transition-all"
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span>Consultar</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (variant === 'sidebar') {

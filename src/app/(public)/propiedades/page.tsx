@@ -1,6 +1,7 @@
 import prisma from '@/lib/db'
+import Link from 'next/link'
 import { PropertyCard } from '@/components/PropertyCard'
-import { Search, SlidersHorizontal } from 'lucide-react'
+import { Search, SlidersHorizontal, RotateCcw } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import type { Metadata } from 'next'
@@ -68,53 +69,52 @@ export default async function PropiedadesPage({
     orderBy: { createdAt: 'desc' }
   });
 
+  const hasActiveFilters = Boolean(q || operation || type);
+
   return (
-    <div className="pt-24 pb-16 min-h-screen bg-zinc-50 dark:bg-background">
+    <div className="pt-20 sm:pt-24 pb-16 min-h-screen bg-zinc-50 dark:bg-background animate-in fade-in duration-300">
       {/* Header */}
-      <div className="bg-zinc-900 py-12 md:py-16">
+      <div className="bg-zinc-900 py-10 md:py-16">
         <div className="container mx-auto px-4 md:px-6">
-          <h1 className="text-3xl md:text-5xl font-bold text-white mb-4">
+          <h1 className="text-2xl sm:text-3xl md:text-5xl font-bold text-white mb-2 sm:mb-4 tracking-tight">
             Explora Propiedades
           </h1>
-          <p className="text-zinc-400 text-lg max-w-2xl">
+          <p className="text-zinc-400 text-sm sm:text-base md:text-lg max-w-2xl">
             Encuentra tu próximo hogar o inversión con nuestros filtros avanzados.
           </p>
         </div>
       </div>
 
-      <div className="container mx-auto px-4 md:px-6 -mt-8 relative z-10">
-        <div className="bg-card border border-border p-4 md:p-6 rounded-2xl shadow-lg mb-8 md:mb-12 flex flex-col md:flex-row gap-4">
-          <form className="flex-1 flex flex-col md:flex-row gap-4" method="GET" action="/propiedades">
-            
-            <div className="flex-1 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-              <Input 
+      <div className="container mx-auto px-4 md:px-6 -mt-6 sm:-mt-8 relative z-10">
+        <div className="bg-card border border-border p-3.5 sm:p-5 md:p-6 rounded-2xl shadow-lg mb-7 md:mb-10">
+          <form className="grid grid-cols-1 md:grid-cols-12 gap-3" method="GET" action="/propiedades">
+            <div className="md:col-span-5 relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
                 name="q"
                 defaultValue={q}
-                placeholder="Comuna, sector, dirección..." 
-                className="pl-10 h-12 w-full bg-background"
+                placeholder="Comuna, sector, dirección..."
+                className="pl-10 h-11 sm:h-12 w-full bg-background rounded-xl text-sm"
               />
             </div>
-            
-            <div className="w-full md:w-48">
-              <select 
-                name="operation" 
+
+            <div className="grid grid-cols-2 md:col-span-5 gap-2.5 sm:gap-3">
+              <select
+                name="operation"
                 defaultValue={operation}
-                className="flex h-12 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-11 sm:h-12 w-full items-center justify-between rounded-xl border border-input bg-background px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
               >
-                <option value="">Cualquier Operación</option>
+                <option value="">Operación</option>
                 <option value="Venta">Comprar (Venta)</option>
                 <option value="Arriendo">Arrendar</option>
               </select>
-            </div>
-            
-            <div className="w-full md:w-48">
-              <select 
-                name="type" 
+
+              <select
+                name="type"
                 defaultValue={type}
-                className="flex h-12 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-11 sm:h-12 w-full items-center justify-between rounded-xl border border-input bg-background px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-ring"
               >
-                <option value="">Cualquier Tipo</option>
+                <option value="">Tipo</option>
                 <option value="Casa">Casa</option>
                 <option value="Departamento">Departamento</option>
                 <option value="Terreno">Terreno</option>
@@ -126,30 +126,44 @@ export default async function PropiedadesPage({
               </select>
             </div>
 
-            <Button type="submit" size="lg" className="h-12 shrink-0 px-8">
+            <Button type="submit" size="lg" className="md:col-span-2 h-11 sm:h-12 rounded-xl font-bold cursor-pointer">
               <SlidersHorizontal className="h-4 w-4 mr-2" />
               Filtrar
             </Button>
           </form>
         </div>
 
-        {/* Results */}
-        <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl md:text-2xl font-bold">
+        {/* Results Header */}
+        <div className="mb-5 sm:mb-6 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg sm:text-xl md:text-2xl font-bold">
             {properties.length} {properties.length === 1 ? 'resultado encontrado' : 'resultados encontrados'}
           </h2>
+
+          {hasActiveFilters && (
+            <Link
+              href="/propiedades"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline px-3 py-1.5 rounded-full bg-primary/10 border border-primary/20"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Limpiar filtros</span>
+            </Link>
+          )}
         </div>
 
         {properties.length === 0 ? (
-          <div className="bg-card border border-border rounded-2xl p-12 text-center">
-            <h3 className="text-2xl font-bold mb-2">No encontramos coincidencias</h3>
-            <p className="text-muted-foreground mb-6">Prueba ajustando tus filtros de búsqueda o buscando en otros sectores.</p>
-            <a href="/propiedades">
-              <Button variant="outline">Limpiar filtros</Button>
-            </a>
+          <div className="bg-card border border-border rounded-2xl p-8 sm:p-12 text-center">
+            <h3 className="text-xl sm:text-2xl font-bold mb-2">No encontramos coincidencias</h3>
+            <p className="text-sm sm:text-base text-muted-foreground mb-6">
+              Prueba ajustando tus filtros de búsqueda o buscando en otros sectores.
+            </p>
+            <Link href="/propiedades">
+              <Button variant="outline" className="rounded-xl cursor-pointer">
+                Limpiar filtros
+              </Button>
+            </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {properties.map((property) => (
               <PropertyCard key={property.id} property={property} />
             ))}

@@ -1,7 +1,8 @@
 import { notFound } from 'next/navigation'
+import Link from 'next/link'
 import prisma from '@/lib/db'
 import { Badge } from '@/components/ui/badge'
-import { Bed, Bath, Square, MapPin, Car, Box, Ban, ExternalLink } from 'lucide-react'
+import { Bed, Bath, Square, MapPin, Car, Box, Ban, ExternalLink, ArrowLeft } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { resolveGoogleMapsEmbedUrl } from '@/lib/google-maps'
 import { SharePropertyButtons } from '@/components/public/SharePropertyButtons'
@@ -160,8 +161,18 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(propertyJsonLd) }}
       />
-      <div className="container mx-auto px-4 py-8 mt-24">
-        
+      <div className="container mx-auto px-4 py-5 sm:py-8 mt-20 sm:mt-24 pb-28 lg:pb-12 animate-in fade-in slide-in-from-bottom-2 duration-500">
+        {/* Breadcrumb volver */}
+        <div className="mb-4">
+          <Link
+            href="/propiedades"
+            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-muted-foreground hover:text-primary transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Volver al catálogo de propiedades</span>
+          </Link>
+        </div>
+
         {/* Aviso si la propiedad no está disponible */}
         {isUnavailable && (
           <div className="bg-rose-500/10 border border-rose-500/30 text-rose-950 dark:text-rose-200 p-4 md:p-5 rounded-3xl mb-8 flex items-start sm:items-center gap-4 shadow-sm animate-in fade-in">
@@ -198,9 +209,11 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
                 </Badge>
               )}
             </div>
-            <h1 className="text-3xl md:text-5xl font-bold mb-2">{property.title}</h1>
-            <div className="flex items-center text-muted-foreground text-lg">
-              <MapPin className="h-5 w-5 mr-2 shrink-0" />
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight leading-tight mb-2">
+              {property.title}
+            </h1>
+            <div className="flex items-start sm:items-center text-muted-foreground text-sm sm:text-base md:text-lg">
+              <MapPin className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2 mt-0.5 sm:mt-0 shrink-0 text-primary" />
               <span>{locationDisplay}</span>
             </div>
           </div>
@@ -228,55 +241,71 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
         />
 
         {/* Details Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-8">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
+          <div className="lg:col-span-2 space-y-6 sm:space-y-8">
             
-            <section className="bg-card border border-border rounded-xl p-6">
-              <h2 className="text-2xl font-bold mb-6">Características Principales</h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                <div className="flex items-center space-x-3">
-                  <Bed className="h-6 w-6 text-primary" />
-                  <div>
-                    <p className="text-sm text-muted-foreground">Habitaciones</p>
-                    <p className="font-semibold text-lg">{property.beds || 0}</p>
+            <section className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-2xs">
+              <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6">Características Principales</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
+                <div className="flex items-center gap-3 p-3 sm:p-3.5 rounded-xl bg-muted/35 border border-border/70">
+                  <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <Bed className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Habitaciones</p>
+                    <p className="font-bold text-base sm:text-lg text-foreground leading-tight">{property.beds || 0}</p>
                   </div>
                 </div>
-                <div className="flex items-center space-x-3">
-                  <Bath className="h-6 w-6 text-primary" />
-                  <div>
-                    <p className="text-sm text-muted-foreground">Baños</p>
-                    <p className="font-semibold text-lg">{property.baths || 0}</p>
+                <div className="flex items-center gap-3 p-3 sm:p-3.5 rounded-xl bg-muted/35 border border-border/70">
+                  <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <Bath className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Baños</p>
+                    <p className="font-bold text-base sm:text-lg text-foreground leading-tight">{property.baths || 0}</p>
                   </div>
                 </div>
-                <div className="flex items-center space-x-3">
-                  <Square className="h-6 w-6 text-primary" />
-                  <div>
-                    <p className="text-sm text-muted-foreground">M² Útiles</p>
-                    <p className="font-semibold text-lg">{property.builtArea ? `${property.builtArea} m²` : 'N/A'}</p>
+                <div className="flex items-center gap-3 p-3 sm:p-3.5 rounded-xl bg-muted/35 border border-border/70">
+                  <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <Square className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] sm:text-xs text-muted-foreground truncate">M² Útiles</p>
+                    <p className="font-bold text-base sm:text-lg text-foreground leading-tight">
+                      {property.builtArea ? `${property.builtArea} m²` : 'N/A'}
+                    </p>
                   </div>
                 </div>
-                <div className="flex items-center space-x-3">
-                  <Square className="h-6 w-6 text-primary" />
-                  <div>
-                    <p className="text-sm text-muted-foreground">M² Totales</p>
-                    <p className="font-semibold text-lg">{property.landArea ? `${property.landArea} m²` : 'N/A'}</p>
+                <div className="flex items-center gap-3 p-3 sm:p-3.5 rounded-xl bg-muted/35 border border-border/70">
+                  <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <Square className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] sm:text-xs text-muted-foreground truncate">M² Totales</p>
+                    <p className="font-bold text-base sm:text-lg text-foreground leading-tight">
+                      {property.landArea ? `${property.landArea} m²` : 'N/A'}
+                    </p>
                   </div>
                 </div>
                 {property.parking !== null && property.parking > 0 && (
-                  <div className="flex items-center space-x-3">
-                    <Car className="h-6 w-6 text-primary" />
-                    <div>
-                      <p className="text-sm text-muted-foreground">Estacionamientos</p>
-                      <p className="font-semibold text-lg">{property.parking}</p>
+                  <div className="flex items-center gap-3 p-3 sm:p-3.5 rounded-xl bg-muted/35 border border-border/70">
+                    <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <Car className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Estac.</p>
+                      <p className="font-bold text-base sm:text-lg text-foreground leading-tight">{property.parking}</p>
                     </div>
                   </div>
                 )}
                 {property.storage !== null && property.storage > 0 && (
-                  <div className="flex items-center space-x-3">
-                    <Box className="h-6 w-6 text-primary" />
-                    <div>
-                      <p className="text-sm text-muted-foreground">Bodegas</p>
-                      <p className="font-semibold text-lg">{property.storage}</p>
+                  <div className="flex items-center gap-3 p-3 sm:p-3.5 rounded-xl bg-muted/35 border border-border/70">
+                    <div className="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <Box className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] sm:text-xs text-muted-foreground truncate">Bodegas</p>
+                      <p className="font-bold text-base sm:text-lg text-foreground leading-tight">{property.storage}</p>
                     </div>
                   </div>
                 )}
@@ -284,8 +313,8 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
             </section>
 
             {/* Description */}
-            <section className="bg-card border border-border rounded-xl p-6">
-              <h2 className="text-2xl font-bold mb-4">Descripción</h2>
+            <section className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-2xs">
+              <h2 className="text-xl sm:text-2xl font-bold mb-4">Descripción</h2>
               {property.description ? (
                 <div 
                   className="prose prose-zinc dark:prose-invert max-w-none"
@@ -297,21 +326,21 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
             </section>
 
             {/* Location Map */}
-            <section className="bg-card border border-border rounded-xl p-6">
+            <section className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-2xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-                <h2 className="text-2xl font-bold">Ubicación</h2>
+                <h2 className="text-xl sm:text-2xl font-bold">Ubicación</h2>
                 <a
                   href={mapExternalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20 transition-colors"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline px-3 py-1.5 rounded-xl bg-primary/10 border border-primary/20 transition-colors"
                 >
                   <MapPin className="w-3.5 h-3.5" />
                   <span>Abrir en Google Maps</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
-              <div className="h-96 w-full rounded-lg overflow-hidden border border-border">
+              <div className="h-72 sm:h-96 w-full rounded-xl overflow-hidden border border-border">
                 <iframe
                   width="100%"
                   height="100%"
@@ -322,7 +351,7 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
                   src={mapEmbedUrl}
                 ></iframe>
               </div>
-              <p className="text-sm text-muted-foreground mt-4">
+              <p className="text-xs sm:text-sm text-muted-foreground mt-3">
                 La ubicación en el mapa es una aproximación basada en la dirección de la propiedad.
               </p>
             </section>
@@ -330,8 +359,8 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
           </div>
 
           {/* Sidebar */}
-          <div className="space-y-6">
-            <section className="bg-card border border-border rounded-xl p-6 sticky top-28">
+          <div id="contacto-propiedad" className="space-y-6 scroll-mt-24">
+            <section className="bg-card border border-border rounded-2xl p-5 sm:p-6 shadow-2xs sticky top-28">
               <h3 className="text-xl font-bold mb-2">
                 {isUnavailable ? 'Consultar Opciones Similares' : 'Contacto'}
               </h3>
@@ -380,6 +409,18 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
           </div>
         </div>
       </div>
+
+      {/* Barra fija inferior solo en celular (Precio + WhatsApp + Consultar) */}
+      <SharePropertyButtons
+        propertyId={property.id}
+        title={property.title}
+        operation={property.operation}
+        propertyType={property.propertyType}
+        formattedPrice={formattedPrice}
+        locationText={locationDisplay}
+        specsSummary={specsSummary}
+        variant="mobile-sticky"
+      />
     </>
   )
 }
