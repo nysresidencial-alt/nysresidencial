@@ -1,11 +1,11 @@
 import { notFound } from 'next/navigation'
 import prisma from '@/lib/db'
-import Image from 'next/image'
 import { Badge } from '@/components/ui/badge'
-import { Bed, Bath, Square, MapPin, Car, Box, AlertCircle, Ban, ExternalLink } from 'lucide-react'
+import { Bed, Bath, Square, MapPin, Car, Box, Ban, ExternalLink } from 'lucide-react'
 import { formatCurrency } from '@/lib/utils'
 import { resolveGoogleMapsEmbedUrl } from '@/lib/google-maps'
 import { SharePropertyButtons } from '@/components/public/SharePropertyButtons'
+import { PropertyGallery } from '@/components/public/PropertyGallery'
 import type { Metadata } from 'next'
 
 export const dynamic = 'force-dynamic'
@@ -217,36 +217,15 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
           />
         </div>
 
-        {/* Main Image */}
-        <div className="relative h-[400px] md:h-[600px] w-full rounded-2xl overflow-hidden mb-8 bg-muted">
-          {property.images && property.images.length > 0 ? (
-            <Image
-              src={property.images[0]}
-              alt={property.title}
-              fill
-              unoptimized
-              className={`object-cover ${isUnavailable ? 'grayscale-[60%] contrast-75 brightness-90' : ''}`}
-            />
-          ) : (
-            <div className="w-full h-full bg-zinc-800 flex items-center justify-center text-zinc-500">
-              Sin imagen disponible
-            </div>
-          )}
-
-          {/* Badge central sobre la foto si está no disponible */}
-          {isUnavailable && (
-            <div className="absolute inset-0 bg-black/60 backdrop-blur-[1px] flex items-center justify-center z-10 pointer-events-none">
-              <span className="px-5 py-2.5 text-sm sm:text-base font-black tracking-widest text-white bg-rose-950/95 border-2 border-rose-500/80 rounded-full shadow-2xl uppercase flex items-center gap-2">
-                <Ban className="w-5 h-5 text-rose-400 shrink-0" />
-                <span>{statusLabel.toUpperCase()}</span>
-              </span>
-            </div>
-          )}
-
-          <div className="absolute bottom-6 right-6 bg-background/90 backdrop-blur-md px-6 py-3 rounded-xl shadow-lg border border-border">
-            <p className="text-3xl font-bold">{formatCurrency(property.currency, property.price)}</p>
-          </div>
-        </div>
+        {/* Galería Interactiva de Imágenes y Planos */}
+        <PropertyGallery
+          title={property.title}
+          images={property.images || []}
+          blueprints={property.blueprints || []}
+          formattedPrice={formattedPrice}
+          isUnavailable={isUnavailable}
+          statusLabel={statusLabel}
+        />
 
         {/* Details Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
