@@ -15,7 +15,12 @@ import {
   Check, 
   Building2, 
   Sparkles,
-  Info
+  Info,
+  ListChecks,
+  Search,
+  X,
+  RotateCcw,
+  Pencil,
 } from 'lucide-react'
 
 interface PortfolioViewProps {
@@ -39,11 +44,18 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
   const [operationFilter, setOperationFilter] = useState<'TODAS' | 'Venta' | 'Arriendo'>('TODAS')
   const [availabilityFilter, setAvailabilityFilter] = useState<'TODAS' | 'DISPONIBLES' | 'NO_DISPONIBLES'>('TODAS')
   const [cityFilter, setCityFilter] = useState<string>('TODAS')
+  const [propertyTypeFilter, setPropertyTypeFilter] = useState<string>('TODOS')
   const [viewMode, setViewMode] = useState<'compact' | 'visual'>('compact') // 'compact' is identical to reference PDF, 'visual' has photo
   const [includeCover, setIncludeCover] = useState<boolean>(true)
   const [includeIndex, setIncludeIndex] = useState<boolean>(true)
   const [reportTitle, setReportTitle] = useState<string>('PORTAFOLIO DE ACTIVOS')
   const [reportSubtitle, setReportSubtitle] = useState<string>('INFORME INTERNO PARA ALIADOS')
+
+  // Selección manual de propiedades (Set de IDs excluidos; vacío = todas las filtradas incluidas)
+  const [excludedIds, setExcludedIds] = useState<Set<string>>(new Set())
+  const [showSelectorModal, setShowSelectorModal] = useState<boolean>(false)
+  const [selectorSearch, setSelectorSearch] = useState<string>('')
+  const [showCoverEditor, setShowCoverEditor] = useState<boolean>(false)
 
   // Get distinct cities
   const cities = useMemo(() => {
@@ -54,16 +66,87 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
     return Array.from(set).sort()
   }, [properties])
 
-  // Filter properties
-  const filteredProperties = useMemo(() => {
+  // Get distinct property types with counts
+  const propertyTypes = useMemo(() => {
+    const map = new Map<string, number>()
+    properties.forEach((p) => {
+      const t = (p.propertyType || '').trim()
+      if (t) map.set(t, (map.get(t) || 0) + 1)
+    })
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  }, [properties])
+
+  // Propiedades que cumplen los filtros (antes de la selección manual)
+  const matchingFilterProperties = useMemo(() => {
     return properties.filter((p) => {
       if (operationFilter !== 'TODAS' && p.operation !== operationFilter) return false
       if (availabilityFilter === 'DISPONIBLES' && !p.isAvailable) return false
       if (availabilityFilter === 'NO_DISPONIBLES' && p.isAvailable) return false
       if (cityFilter !== 'TODAS' && p.city !== cityFilter) return false
+      if (propertyTypeFilter !== 'TODOS' && (p.propertyType || '').trim() !== propertyTypeFilter) {
+        return false
+      }
       return true
     })
-  }, [properties, operationFilter, availabilityFilter, cityFilter])
+  }, [properties, operationFilter, availabilityFilter, cityFilter, propertyTypeFilter])
+
+  // Propiedades finales incluidas en el PDF (filtros + selección manual)
+  const filteredProperties = useMemo(() => {
+    return matchingFilterProperties.filter((p) => !excludedIds.has(p.id))
+  }, [matchingFilterProperties, excludedIds])
+
+  const hasManualExclusion = useMemo(() => {
+    return matchingFilterProperties.some((p) => excludedIds.has(p.id))
+  }, [matchingFilterProperties, excludedIds])
+
+  // Lista filtrada por búsqueda dentro del modal selector
+  const selectorList = useMemo(() => {
+    const q = selectorSearch.trim().toLowerCase()
+    if (!q) return matchingFilterProperties
+    return matchingFilterProperties.filter((p) => {
+      const haystack = [p.title, p.city, p.sector, p.address, p.propertyType, p.operation]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      return haystack.includes(q)
+    })
+  }, [matchingFilterProperties, selectorSearch])
+
+  function togglePropertyIncluded(id: string) {
+    setExcludedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function selectAllFiltered() {
+    setExcludedIds((prev) => {
+      const next = new Set(prev)
+      matchingFilterProperties.forEach((p) => next.delete(p.id))
+      return next
+    })
+  }
+
+  function deselectAllFiltered() {
+    setExcludedIds((prev) => {
+      const next = new Set(prev)
+      matchingFilterProperties.forEach((p) => next.add(p.id))
+      return next
+    })
+  }
+
+  function resetAllFiltersAndSelection() {
+    setOperationFilter('TODAS')
+    setAvailabilityFilter('TODAS')
+    setCityFilter('TODAS')
+    setPropertyTypeFilter('TODOS')
+    setExcludedIds(new Set())
+    setSelectorSearch('')
+  }
 
   // Group properties logically by: City + Category
   const groupedSections = useMemo(() => {
@@ -337,6 +420,57 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
             </div>
           )}
 
+          {/* Tipo de Propiedad */}
+          {propertyTypes.length > 0 && (
+            <div className="flex items-center gap-1 bg-muted/60 px-2.5 py-1 rounded-lg border border-border">
+              <span className="text-muted-foreground font-medium mr-1">Tipo:</span>
+              <select
+                value={propertyTypeFilter}
+                onChange={(e) => setPropertyTypeFilter(e.target.value)}
+                className="bg-transparent border-none text-foreground font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="TODOS">Todos los tipos</option>
+                {propertyTypes.map((pt) => (
+                  <option key={pt.name} value={pt.name}>
+                    {pt.name} ({pt.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Selección Manual de Propiedades para el cliente */}
+          <button
+            type="button"
+            onClick={() => setShowSelectorModal(true)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border font-bold transition-all cursor-pointer ${
+              hasManualExclusion
+                ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                : 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/30'
+            }`}
+            title="Elegir manualmente qué propiedades exactas incluir en este PDF"
+          >
+            <ListChecks className="w-3.5 h-3.5" />
+            <span>
+              Elegir propiedades ({filteredProperties.length}/{matchingFilterProperties.length})
+            </span>
+          </button>
+
+          {/* Personalizar texto de portada */}
+          <button
+            type="button"
+            onClick={() => setShowCoverEditor((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-medium transition-all cursor-pointer ${
+              showCoverEditor
+                ? 'bg-muted text-foreground border-primary/40 font-semibold'
+                : 'bg-muted/60 text-muted-foreground hover:text-foreground border-border'
+            }`}
+            title="Personalizar título y subtítulo de la portada para el cliente"
+          >
+            <Pencil className="w-3 h-3" />
+            <span>Portada</span>
+          </button>
+
           {/* Opciones de Impresión */}
           <div className="flex items-center gap-4 ml-auto">
             <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground hover:text-foreground select-none">
@@ -360,6 +494,31 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
           </div>
 
         </div>
+
+        {/* Editor rápido de Título / Subtítulo de Portada */}
+        {showCoverEditor && (
+          <div className="max-w-7xl mx-auto px-4 pb-3 pt-1 border-t border-border/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 text-xs">
+            <div className="flex-1 flex items-center gap-2">
+              <span className="text-muted-foreground font-semibold shrink-0">Título portada:</span>
+              <input
+                type="text"
+                value={reportTitle}
+                onChange={(e) => setReportTitle(e.target.value)}
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-background border border-border text-foreground font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+            <div className="flex-1 flex items-center gap-2">
+              <span className="text-muted-foreground font-semibold shrink-0">Subtítulo / Cliente:</span>
+              <input
+                type="text"
+                value={reportSubtitle}
+                onChange={(e) => setReportSubtitle(e.target.value)}
+                placeholder="Ej: SELECCIÓN ESPECIAL PARA CLIENTE..."
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-background border border-border text-foreground font-semibold focus:outline-none focus:ring-2 focus:ring-primary/30"
+              />
+            </div>
+          </div>
+        )}
 
         {/* Tip for printing */}
         <div className="bg-primary/5 border-t border-primary/10 px-4 py-1.5 text-[11px] text-muted-foreground flex items-center justify-between">
@@ -535,12 +694,21 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
                 return (
                   <div 
                     key={prop.id} 
-                    className={`property-row border rounded-xl p-4 transition-all ${
+                    className={`property-row relative group border rounded-xl p-4 transition-all ${
                       isUnavailable 
                         ? 'border-zinc-200 bg-zinc-50/70 opacity-90' 
                         : 'border-zinc-200 bg-white hover:border-zinc-300'
                     }`}
                   >
+                    {/* Botón discreto para quitar esta propiedad del PDF (solo visible en pantalla) */}
+                    <button
+                      type="button"
+                      onClick={() => togglePropertyIncluded(prop.id)}
+                      className="print-hide absolute -top-2.5 -right-2.5 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity w-6 h-6 rounded-full bg-zinc-800 hover:bg-rose-600 text-white shadow-md flex items-center justify-center cursor-pointer z-10"
+                      title="Quitar esta propiedad del PDF"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                     
                     {/* Compact Mode (Exact original PDF layout) */}
                     {viewMode === 'compact' ? (
@@ -590,6 +758,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
                               src={prop.images[0]}
                               alt={prop.title}
                               fill
+                              unoptimized
                               className={`object-cover ${isUnavailable ? 'grayscale-[30%]' : ''}`}
                             />
                           ) : (
@@ -648,23 +817,213 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
         ))}
 
         {filteredProperties.length === 0 && (
-          <div className="bg-white p-12 text-center rounded-2xl border border-zinc-200">
-            <p className="text-zinc-500 mb-2">No hay propiedades que coincidan con los filtros seleccionados.</p>
-            <Button 
-              variant="outline" 
-              onClick={() => {
-                setOperationFilter('TODAS')
-                setAvailabilityFilter('TODAS')
-                setCityFilter('TODAS')
-              }}
-              className="rounded-full text-xs"
-            >
-              Restablecer filtros
-            </Button>
+          <div className="bg-white p-12 text-center rounded-2xl border border-zinc-200 space-y-3">
+            <p className="text-zinc-600 font-medium">
+              {matchingFilterProperties.length > 0
+                ? 'No tienes propiedades marcadas en tu selección actual.'
+                : 'No hay propiedades que coincidan con los filtros seleccionados.'}
+            </p>
+            <div className="flex items-center justify-center gap-2 flex-wrap">
+              {matchingFilterProperties.length > 0 && (
+                <Button
+                  onClick={() => setShowSelectorModal(true)}
+                  className="rounded-full text-xs cursor-pointer"
+                >
+                  <ListChecks className="w-3.5 h-3.5 mr-1.5" />
+                  Elegir propiedades ({matchingFilterProperties.length} disponibles)
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={resetAllFiltersAndSelection}
+                className="rounded-full text-xs cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                Restablecer filtros y selección
+              </Button>
+            </div>
           </div>
         )}
 
       </div>
+
+      {/* MODAL SELECTOR MANUAL DE PROPIEDADES (Nunca se imprime) */}
+      {showSelectorModal && (
+        <div className="print-hide fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-border bg-muted/30 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0">
+                  <ListChecks className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-foreground">
+                    Seleccionar Propiedades para el Portafolio PDF
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Marca solo las propiedades que quieres mostrarle al cliente. El portafolio se reordenará automáticamente.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSelectorModal(false)}
+                className="p-2 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Buscador y acciones rápidas */}
+            <div className="px-5 py-3 border-b border-border bg-muted/10 space-y-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={selectorSearch}
+                  onChange={(e) => setSelectorSearch(e.target.value)}
+                  placeholder="Buscar propiedad por título, sector, ciudad o tipo..."
+                  className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-background border border-border rounded-xl text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                {selectorSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectorSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">
+                  Incluidas en PDF:{' '}
+                  <strong className="text-foreground">{filteredProperties.length}</strong> de{' '}
+                  <strong className="text-foreground">{matchingFilterProperties.length}</strong>{' '}
+                  propiedades filtradas
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={selectAllFiltered}
+                    className="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary font-bold cursor-pointer"
+                  >
+                    Marcar todas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deselectAllFiltered}
+                    className="px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground font-semibold cursor-pointer"
+                  >
+                    Desmarcar todas (elegir desde cero)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Lista clicable de propiedades */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {selectorList.length === 0 ? (
+                <p className="text-center py-10 text-xs text-muted-foreground">
+                  No se encontraron propiedades con esa búsqueda.
+                </p>
+              ) : (
+                selectorList.map((prop) => {
+                  const isIncluded = !excludedIds.has(prop.id)
+                  const thumb = prop.images && prop.images.length > 0 ? prop.images[0] : null
+                  return (
+                    <label
+                      key={prop.id}
+                      className={`flex items-center gap-3 p-2.5 rounded-xl border transition-all cursor-pointer select-none ${
+                        isIncluded
+                          ? 'bg-primary/5 border-primary/35 shadow-2xs'
+                          : 'bg-background border-border opacity-60 hover:opacity-90'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isIncluded}
+                        onChange={() => togglePropertyIncluded(prop.id)}
+                        className="w-4 h-4 rounded accent-primary cursor-pointer shrink-0"
+                      />
+
+                      <div className="relative w-14 h-11 rounded-lg overflow-hidden bg-muted border border-border shrink-0">
+                        {thumb ? (
+                          <Image
+                            src={thumb}
+                            alt={prop.title}
+                            fill
+                            unoptimized
+                            className="object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[9px] text-muted-foreground">
+                            Sin foto
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-bold text-foreground truncate">
+                          {prop.title}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {prop.propertyType} · {prop.operation} · {prop.city}
+                          {prop.sector ? `, ${prop.sector}` : ''}
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="text-xs font-black text-primary">
+                          {formatCurrency(prop.currency, prop.price)}
+                        </div>
+                        {!prop.isAvailable && (
+                          <span className="text-[9px] font-bold uppercase text-amber-600">
+                            {prop.availabilityStatus || 'No disp.'}
+                          </span>
+                        )}
+                      </div>
+                    </label>
+                  )
+                })
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-5 py-3.5 border-t border-border bg-muted/30 flex items-center justify-between gap-3">
+              <span className="text-xs text-muted-foreground">
+                {filteredProperties.length === 0
+                  ? 'Marca al menos 1 propiedad para generar el PDF'
+                  : `Listo para exportar ${filteredProperties.length} ${filteredProperties.length === 1 ? 'propiedad' : 'propiedades'}`}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowSelectorModal(false)}
+                  className="rounded-xl text-xs cursor-pointer"
+                >
+                  Aplicar y ver vista previa
+                </Button>
+                <Button
+                  type="button"
+                  disabled={filteredProperties.length === 0}
+                  onClick={() => {
+                    setShowSelectorModal(false)
+                    setTimeout(() => window.print(), 150)
+                  }}
+                  className="rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 mr-1.5" />
+                  Imprimir / PDF
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   )
