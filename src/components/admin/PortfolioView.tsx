@@ -272,18 +272,29 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
             box-sizing: border-box !important;
             overflow: hidden !important;
             margin: 0 !important;
-            padding: 24mm 22mm 22mm 26mm !important;
+            padding: 16mm !important;
             page-break-after: always !important;
             break-after: page !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
-            border-left: 14px solid #ce1156 !important;
+            border: none !important;
             border-radius: 0 !important;
+            background-color: #ffffff !important;
+            color: #18181b !important;
+            display: flex !important;
+            flex-direction: column !important;
+          }
+
+          .cover-frame {
+            flex: 1 !important;
+            height: 100% !important;
+            border: 1px solid #d4d4d8 !important;
+            border-left: 5px solid #ce1156 !important;
+            padding: 18mm 18mm 16mm 20mm !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: space-between !important;
-            background-color: #141721 !important;
-            color: #ffffff !important;
+            background-color: #ffffff !important;
           }
 
           .index-page {
@@ -556,7 +567,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
           <div className="flex items-center gap-2 max-w-7xl mx-auto w-full">
             <Info className="w-3.5 h-3.5 text-primary shrink-0" />
             <span>
-              <strong>Consejo para PDF perfecto:</strong> En la ventana de impresión del navegador, elige destino <em>&ldquo;Guardar como PDF&rdquo;</em> y en <em>&ldquo;Más opciones&rdquo;</em> activa <strong>&ldquo;Gráficos de segundo plano&rdquo;</strong> para que se exporte la portada oscura y los tonos de acento.
+              <strong>Consejo para PDF perfecto:</strong> En la ventana de impresión del navegador, elige destino <em>&ldquo;Guardar como PDF&rdquo;</em> y activa <strong>&ldquo;Gráficos de segundo plano&rdquo;</strong> para conservar los detalles de acento (la portada está diseñada en fondo blanco para ahorrar tinta).
             </span>
             <span className="font-semibold text-foreground ml-auto whitespace-nowrap">
               {filteredProperties.length} propiedades seleccionadas
@@ -569,54 +580,100 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
       <div className="print-wrapper max-w-[210mm] mx-auto my-6 print:my-0 print:max-w-none">
         
         {/* ======================================================== */}
-        {/* 1. PORTADA EJECUTIVA (COVER PAGE) */}
+        {/* 1. PORTADA EJECUTIVA MINIMALISTA (AHORRO DE TINTA) */}
         {/* ======================================================== */}
         {includeCover && (
-          <div className="cover-page print-sheet bg-[#141721] text-white p-8 sm:p-12 md:p-16 mb-8 print:mb-0 rounded-2xl print:rounded-none shadow-2xl relative overflow-hidden flex flex-col justify-between min-h-[260mm] print:min-h-0 border-l-[14px] border-[#ce1156]">
-            
-            {/* Top brand */}
-            <div>
-              <div className="flex items-center gap-3">
-                <div className="relative h-12 w-16 shrink-0">
-                  <Image
-                    src="/logo-nys.png"
-                    alt="NyS"
-                    fill
-                    priority
-                    className="object-contain"
-                  />
+          <div className="cover-page print-sheet bg-white text-zinc-900 p-6 sm:p-10 mb-8 print:mb-0 rounded-2xl print:rounded-none shadow-xl border border-zinc-200 flex flex-col min-h-[260mm] print:min-h-0">
+            <div className="cover-frame flex-1 flex flex-col justify-between border border-zinc-300 border-l-[6px] border-l-[#ce1156] p-8 sm:p-12 md:p-14 bg-white">
+              {/* Top brand */}
+              <div className="flex items-center justify-between gap-4 border-b border-zinc-200 pb-6">
+                <div className="flex items-center gap-3.5">
+                  <div className="relative h-11 w-14 shrink-0">
+                    <Image
+                      src="/logo-nys.png"
+                      alt="NyS"
+                      fill
+                      priority
+                      unoptimized
+                      className="object-contain"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-zinc-900 font-extrabold text-xs sm:text-sm tracking-[0.18em] uppercase block leading-tight">
+                      NEGOCIOS Y SOLUCIONES
+                    </span>
+                    <span className="text-zinc-500 font-semibold text-[10px] sm:text-xs tracking-[0.22em] uppercase block mt-0.5">
+                      INMOBILIARIA
+                    </span>
+                  </div>
                 </div>
-                <span className="text-white font-bold text-xs md:text-sm tracking-widest uppercase">
-                  NEGOCIOS Y SOLUCIONES INMOBILIARIAS
-                </span>
+
+                <div className="text-right">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400 block">
+                    EDICIÓN
+                  </span>
+                  <span className="text-xs font-extrabold tracking-wider text-zinc-800 uppercase">
+                    {defaultDate}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            {/* Center titles */}
-            <div className="my-auto py-8 sm:py-12">
-              <h1 className="text-4xl md:text-6xl font-black tracking-tight text-white uppercase leading-none mb-6">
-                {reportTitle}
-              </h1>
-              
-              <div className="w-16 h-1 bg-[#ce1156] mb-8" />
-              
-              <p className="text-zinc-300 font-semibold tracking-wider text-sm md:text-base uppercase mb-2">
-                {reportSubtitle}
-              </p>
-              
-              <p className="text-white font-black tracking-widest text-lg md:text-xl uppercase">
-                {defaultDate}
-              </p>
-            </div>
+              {/* Center editorial title */}
+              <div className="my-auto py-12 sm:py-16">
+                <div className="inline-flex items-center gap-2 text-[11px] font-bold tracking-[0.2em] uppercase text-[#ce1156] mb-5">
+                  <span className="w-8 h-[2px] bg-[#ce1156] inline-block" />
+                  <span>DOSSIER COMERCIAL</span>
+                </div>
 
-            {/* Bottom footer */}
-            <div className="border-t border-zinc-800/80 pt-4 sm:pt-6">
-              <p className="text-[11px] text-zinc-400 font-medium tracking-widest uppercase mb-1">
-                ATACAMA · SANTIAGO · TALCA · CURICÓ · MAULE · CONCEPCIÓN · OSORNO
-              </p>
-              <p className="text-xs text-[#ce1156] font-bold tracking-wider">
-                www.nys.cl
-              </p>
+                <h1 className="text-4xl md:text-6xl font-black tracking-tight text-zinc-900 uppercase leading-[1.05] mb-6">
+                  {reportTitle}
+                </h1>
+
+                <p className="text-zinc-600 font-semibold tracking-[0.12em] text-sm md:text-base uppercase mb-8">
+                  {reportSubtitle}
+                </p>
+
+                {/* Resumen discreto de activos incluidos */}
+                <div className="inline-flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5 rounded-lg border border-zinc-200 bg-zinc-50/70 text-xs text-zinc-700 font-medium">
+                  <span>
+                    <strong className="text-zinc-900 font-extrabold">{filteredProperties.length}</strong>{' '}
+                    {filteredProperties.length === 1 ? 'propiedad seleccionada' : 'propiedades seleccionadas'}
+                  </span>
+                  {operationFilter !== 'TODAS' && (
+                    <>
+                      <span className="text-zinc-300">•</span>
+                      <span>Operación: <strong className="text-zinc-900">{operationFilter}</strong></span>
+                    </>
+                  )}
+                  {propertyTypeFilter !== 'TODOS' && (
+                    <>
+                      <span className="text-zinc-300">•</span>
+                      <span>Tipo: <strong className="text-zinc-900">{propertyTypeFilter}</strong></span>
+                    </>
+                  )}
+                  {cityFilter !== 'TODAS' && (
+                    <>
+                      <span className="text-zinc-300">•</span>
+                      <span>Ciudad: <strong className="text-zinc-900">{cityFilter}</strong></span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Bottom footer */}
+              <div className="border-t border-zinc-200 pt-5 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                <div>
+                  <p className="text-[10px] text-zinc-500 font-semibold tracking-[0.16em] uppercase">
+                    ATACAMA · SANTIAGO · TALCA · CURICÓ · MAULE · CONCEPCIÓN · OSORNO
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    Documento elaborado por NyS Propiedades · Valores sujetos a disponibilidad
+                  </p>
+                </div>
+                <p className="text-xs text-[#ce1156] font-extrabold tracking-wider shrink-0">
+                  www.nys.cl
+                </p>
+              </div>
             </div>
           </div>
         )}
