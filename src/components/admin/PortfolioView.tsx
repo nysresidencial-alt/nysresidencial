@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Property } from '@prisma/client'
@@ -21,6 +21,7 @@ import {
   X,
   RotateCcw,
   Pencil,
+  ChevronDown,
 } from 'lucide-react'
 
 interface PortfolioViewProps {
@@ -43,8 +44,10 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
   // Admin filter states
   const [operationFilter, setOperationFilter] = useState<'TODAS' | 'Venta' | 'Arriendo'>('TODAS')
   const [availabilityFilter, setAvailabilityFilter] = useState<'TODAS' | 'DISPONIBLES' | 'NO_DISPONIBLES'>('TODAS')
-  const [cityFilter, setCityFilter] = useState<string>('TODAS')
-  const [propertyTypeFilter, setPropertyTypeFilter] = useState<string>('TODOS')
+  const [selectedCities, setSelectedCities] = useState<string[]>([]) // vacío = todas las ciudades
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]) // vacío = todos los tipos
+  const [openFilterMenu, setOpenFilterMenu] = useState<'cities' | 'types' | null>(null)
+  const filterMenusRef = useRef<HTMLDivElement | null>(null)
   const [viewMode, setViewMode] = useState<'compact' | 'visual'>('compact') // 'compact' is identical to reference PDF, 'visual' has photo
   const [includeCover, setIncludeCover] = useState<boolean>(true)
   const [includeIndex, setIncludeIndex] = useState<boolean>(true)
@@ -57,13 +60,27 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
   const [selectorSearch, setSelectorSearch] = useState<string>('')
   const [showCoverEditor, setShowCoverEditor] = useState<boolean>(false)
 
-  // Get distinct cities
+  // Cerrar menús multiselección al hacer clic fuera
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (filterMenusRef.current && !filterMenusRef.current.contains(e.target as Node)) {
+        setOpenFilterMenu(null)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  // Get distinct cities with counts
   const cities = useMemo(() => {
-    const set = new Set<string>()
+    const map = new Map<string, number>()
     properties.forEach((p) => {
-      if (p.city) set.add(p.city)
+      const c = (p.city || '').trim()
+      if (c) map.set(c, (map.get(c) || 0) + 1)
     })
-    return Array.from(set).sort()
+    return Array.from(map.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
   }, [properties])
 
   // Get distinct property types with counts
@@ -78,19 +95,33 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
   }, [properties])
 
+  function toggleCity(cityName: string) {
+    setSelectedCities((prev) =>
+      prev.includes(cityName) ? prev.filter((c) => c !== cityName) : [...prev, cityName]
+    )
+  }
+
+  function togglePropertyType(typeName: string) {
+    setSelectedTypes((prev) =>
+      prev.includes(typeName) ? prev.filter((t) => t !== typeName) : [...prev, typeName]
+    )
+  }
+
   // Propiedades que cumplen los filtros (antes de la selección manual)
   const matchingFilterProperties = useMemo(() => {
     return properties.filter((p) => {
       if (operationFilter !== 'TODAS' && p.operation !== operationFilter) return false
       if (availabilityFilter === 'DISPONIBLES' && !p.isAvailable) return false
       if (availabilityFilter === 'NO_DISPONIBLES' && p.isAvailable) return false
-      if (cityFilter !== 'TODAS' && p.city !== cityFilter) return false
-      if (propertyTypeFilter !== 'TODOS' && (p.propertyType || '').trim() !== propertyTypeFilter) {
+      if (selectedCities.length > 0 && !selectedCities.includes((p.city || '').trim())) {
+        return false
+      }
+      if (selectedTypes.length > 0 && !selectedTypes.includes((p.propertyType || '').trim())) {
         return false
       }
       return true
     })
-  }, [properties, operationFilter, availabilityFilter, cityFilter, propertyTypeFilter])
+  }, [properties, operationFilter, availabilityFilter, selectedCities, selectedTypes])
 
   // Propiedades finales incluidas en el PDF (filtros + selección manual)
   const filteredProperties = useMemo(() => {
@@ -142,10 +173,11 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
   function resetAllFiltersAndSelection() {
     setOperationFilter('TODAS')
     setAvailabilityFilter('TODAS')
-    setCityFilter('TODAS')
-    setPropertyTypeFilter('TODOS')
+    setSelectedCities([])
+    setSelectedTypes([])
     setExcludedIds(new Set())
     setSelectorSearch('')
+    setOpenFilterMenu(null)
   }
 
   // Group properties logically by: City + Category
@@ -398,7 +430,10 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
         </div>
 
         {/* Filter Bar */}
-        <div className="max-w-7xl mx-auto px-4 pb-3 flex flex-wrap items-center gap-3 text-xs">
+        <div
+          ref={filterMenusRef}
+          className="max-w-7xl mx-auto px-4 pb-3 flex flex-wrap items-center gap-3 text-xs"
+        >
           
           {/* Operación */}
           <div className="flex items-center gap-1 bg-muted/60 px-2.5 py-1 rounded-lg border border-border">
@@ -445,39 +480,151 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
             </button>
           </div>
 
-          {/* Ciudad */}
-          {cities.length > 1 && (
-            <div className="flex items-center gap-1 bg-muted/60 px-2.5 py-1 rounded-lg border border-border">
-              <span className="text-muted-foreground font-medium mr-1">Ciudad:</span>
-              <select
-                value={cityFilter}
-                onChange={(e) => setCityFilter(e.target.value)}
-                className="bg-transparent border-none text-foreground font-semibold focus:outline-none cursor-pointer"
+          {/* Ciudades (Multiselección) */}
+          {cities.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenFilterMenu((prev) => (prev === 'cities' ? null : 'cities'))
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+                  selectedCities.length > 0
+                    ? 'bg-primary/10 border-primary/40 text-primary font-bold'
+                    : 'bg-muted/60 border-border text-foreground font-semibold hover:bg-muted'
+                }`}
               >
-                <option value="TODAS">Todas las ciudades</option>
-                {cities.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
+                <span className="text-muted-foreground font-medium">
+                  {selectedCities.length > 1 ? 'Ciudades:' : 'Ciudad:'}
+                </span>
+                <span className="max-w-[150px] truncate">
+                  {selectedCities.length === 0
+                    ? 'Todas'
+                    : selectedCities.length <= 2
+                      ? selectedCities.join(', ')
+                      : `${selectedCities.length} seleccionadas`}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+              </button>
+
+              {openFilterMenu === 'cities' && (
+                <div className="absolute left-0 top-full mt-1.5 w-60 rounded-xl bg-popover border border-border shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                  <div className="px-3 py-2 border-b border-border bg-muted/30 flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-foreground">Elegir una o más ciudades</span>
+                    {selectedCities.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCities([])}
+                        className="text-primary font-semibold hover:underline cursor-pointer"
+                      >
+                        Todas
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                    {cities.map((c) => {
+                      const isChecked = selectedCities.includes(c.name)
+                      return (
+                        <label
+                          key={c.name}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors select-none ${
+                            isChecked
+                              ? 'bg-primary/10 text-primary font-bold'
+                              : 'hover:bg-muted text-foreground'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleCity(c.name)}
+                              className="rounded accent-primary cursor-pointer shrink-0"
+                            />
+                            <span className="truncate">{c.name}</span>
+                          </span>
+                          <span className="text-[10px] text-muted-foreground font-semibold shrink-0">
+                            {c.count}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Tipo de Propiedad */}
+          {/* Tipos de Propiedad (Multiselección) */}
           {propertyTypes.length > 0 && (
-            <div className="flex items-center gap-1 bg-muted/60 px-2.5 py-1 rounded-lg border border-border">
-              <span className="text-muted-foreground font-medium mr-1">Tipo:</span>
-              <select
-                value={propertyTypeFilter}
-                onChange={(e) => setPropertyTypeFilter(e.target.value)}
-                className="bg-transparent border-none text-foreground font-semibold focus:outline-none cursor-pointer"
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenFilterMenu((prev) => (prev === 'types' ? null : 'types'))
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
+                  selectedTypes.length > 0
+                    ? 'bg-primary/10 border-primary/40 text-primary font-bold'
+                    : 'bg-muted/60 border-border text-foreground font-semibold hover:bg-muted'
+                }`}
               >
-                <option value="TODOS">Todos los tipos</option>
-                {propertyTypes.map((pt) => (
-                  <option key={pt.name} value={pt.name}>
-                    {pt.name} ({pt.count})
-                  </option>
-                ))}
-              </select>
+                <span className="text-muted-foreground font-medium">
+                  {selectedTypes.length > 1 ? 'Tipos:' : 'Tipo:'}
+                </span>
+                <span className="max-w-[170px] truncate">
+                  {selectedTypes.length === 0
+                    ? 'Todos'
+                    : selectedTypes.length <= 2
+                      ? selectedTypes.join(', ')
+                      : `${selectedTypes.length} seleccionados`}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70 shrink-0" />
+              </button>
+
+              {openFilterMenu === 'types' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 rounded-xl bg-popover border border-border shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+                  <div className="px-3 py-2 border-b border-border bg-muted/30 flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-foreground">Elegir uno o más tipos</span>
+                    {selectedTypes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTypes([])}
+                        className="text-primary font-semibold hover:underline cursor-pointer"
+                      >
+                        Todos
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                    {propertyTypes.map((pt) => {
+                      const isChecked = selectedTypes.includes(pt.name)
+                      return (
+                        <label
+                          key={pt.name}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors select-none ${
+                            isChecked
+                              ? 'bg-primary/10 text-primary font-bold'
+                              : 'hover:bg-muted text-foreground'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => togglePropertyType(pt.name)}
+                              className="rounded accent-primary cursor-pointer shrink-0"
+                            />
+                            <span className="truncate">{pt.name}</span>
+                          </span>
+                          <span className="text-[10px] text-muted-foreground font-semibold shrink-0">
+                            {pt.count}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -645,16 +792,22 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
                       <span>Operación: <strong className="text-zinc-900">{operationFilter}</strong></span>
                     </>
                   )}
-                  {propertyTypeFilter !== 'TODOS' && (
+                  {selectedTypes.length > 0 && (
                     <>
                       <span className="text-zinc-300">•</span>
-                      <span>Tipo: <strong className="text-zinc-900">{propertyTypeFilter}</strong></span>
+                      <span>
+                        {selectedTypes.length > 1 ? 'Tipos' : 'Tipo'}:{' '}
+                        <strong className="text-zinc-900">{selectedTypes.join(', ')}</strong>
+                      </span>
                     </>
                   )}
-                  {cityFilter !== 'TODAS' && (
+                  {selectedCities.length > 0 && (
                     <>
                       <span className="text-zinc-300">•</span>
-                      <span>Ciudad: <strong className="text-zinc-900">{cityFilter}</strong></span>
+                      <span>
+                        {selectedCities.length > 1 ? 'Ciudades' : 'Ciudad'}:{' '}
+                        <strong className="text-zinc-900">{selectedCities.join(', ')}</strong>
+                      </span>
                     </>
                   )}
                 </div>
