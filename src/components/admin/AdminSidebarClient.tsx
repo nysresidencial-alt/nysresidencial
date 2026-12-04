@@ -313,13 +313,13 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
     : 'US';
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex" suppressHydrationWarning>
+    <div className="min-h-screen bg-background text-foreground flex print:block print:bg-white print:min-h-0" suppressHydrationWarning>
       {/* ========================================================================= */}
       {/* 1. SIDEBAR LATERAL IZQUIERDO (DESKTOP) */}
       {/* ========================================================================= */}
       <aside
         className={cn(
-          'hidden lg:flex flex-col fixed inset-y-0 left-0 z-40 bg-card border-r border-border transition-all duration-300 ease-in-out shadow-xs select-none',
+          'hidden lg:flex print:hidden flex-col fixed inset-y-0 left-0 z-40 bg-card border-r border-border transition-all duration-300 ease-in-out shadow-xs select-none',
           isCollapsed ? 'w-20' : 'w-64'
         )}
       >
@@ -657,12 +657,12 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
       {/* ========================================================================= */}
       <div
         className={cn(
-          'flex-1 flex flex-col min-w-0 transition-all duration-300 ease-in-out',
+          'flex-1 flex flex-col min-w-0 transition-all duration-300 ease-in-out print:pl-0 print:block',
           isCollapsed ? 'lg:pl-20' : 'lg:pl-64'
         )}
       >
         {/* TOPBAR MINIMALISTA & ELEGANTE */}
-        <header className="sticky top-0 z-30 h-16 bg-card/85 backdrop-blur-md border-b border-border px-4 sm:px-6 flex items-center justify-between transition-colors shadow-2xs">
+        <header className="sticky top-0 z-30 h-16 bg-card/85 backdrop-blur-md border-b border-border px-4 sm:px-6 flex items-center justify-between transition-colors shadow-2xs print:hidden">
           {/* Lado izquierdo: Botón móvil + Breadcrumb / Identificador de página */}
           <div className="flex items-center gap-3">
             {/* Botón hamburguesa móvil */}
@@ -751,7 +751,7 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
         </header>
 
         {/* CONTENIDO DE LA PÁGINA */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0 max-w-full overflow-x-hidden">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 min-w-0 max-w-full overflow-x-hidden print:p-0 print:overflow-visible">
           {children}
         </main>
       </div>

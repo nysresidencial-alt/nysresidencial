@@ -213,21 +213,31 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
   return (
     <div className="portfolio-container min-h-screen bg-neutral-100 dark:bg-neutral-900 pb-16">
       
-      {/* Print-specific style overrides */}
-      <style jsx global>{`
+      {/* Print-specific style overrides (standard style tag so App Router ALWAYS injects it) */}
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
         @media print {
-          /* Hide all admin layout chrome */
-          header, nav, footer, .print-hide {
+          /* Ocultar absolutamente toda la interfaz del panel admin */
+          aside, header, nav, footer, .print-hide {
             display: none !important;
           }
 
-          body {
+          html, body {
             background-color: #ffffff !important;
-            color: #000000 !important;
+            color: #18181b !important;
             margin: 0 !important;
             padding: 0 !important;
+            width: 100% !important;
+            height: auto !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+          }
+
+          main {
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: visible !important;
           }
 
           .portfolio-container {
@@ -237,21 +247,29 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
             min-height: auto !important;
           }
 
+          .print-wrapper {
+            margin: 0 !important;
+            padding: 0 !important;
+            max-width: none !important;
+            width: 100% !important;
+          }
+
           .print-sheet {
             box-shadow: none !important;
             border: none !important;
+            border-radius: 0 !important;
             margin: 0 !important;
-            max-width: 100% !important;
+            max-width: none !important;
             width: 100% !important;
-            padding: 0 !important;
+            box-sizing: border-box !important;
           }
 
           .cover-page {
-            width: 100vw !important;
-            max-width: 100vw !important;
-            height: 100vh !important;
-            max-height: 100vh !important;
-            min-height: 100vh !important;
+            width: 210mm !important;
+            height: 297mm !important;
+            min-height: 297mm !important;
+            max-height: 297mm !important;
+            box-sizing: border-box !important;
             overflow: hidden !important;
             margin: 0 !important;
             padding: 24mm 22mm 22mm 26mm !important;
@@ -268,32 +286,45 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
             color: #ffffff !important;
           }
 
-          .content-page {
-            page-break-after: auto !important;
+          .index-page {
+            background-color: #ffffff !important;
+            padding: 14mm 16mm !important;
+            page-break-after: always !important;
+            break-after: page !important;
           }
 
           .section-block {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
+            background-color: #ffffff !important;
+            padding: 12mm 16mm !important;
+            page-break-after: always !important;
+            break-after: page !important;
+          }
+
+          .section-block:last-of-type {
+            page-break-after: auto !important;
+            break-after: auto !important;
+          }
+
+          .section-header {
+            break-after: avoid !important;
+            page-break-after: avoid !important;
           }
 
           .property-row {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
+            background-color: #ffffff !important;
+            border: 1px solid #e4e4e7 !important;
           }
 
           @page {
             size: A4 portrait;
-            margin: 12mm 15mm 15mm 15mm;
+            margin: 0;
           }
-
-          ${includeCover ? `
-          @page :first {
-            margin: 0 !important;
-          }
-          ` : ''}
         }
-      `}</style>
+      `,
+        }}
+      />
 
       {/* ADMIN CONTROLS HEADER (Hidden when printing) */}
       <div className="print-hide sticky top-0 z-40 bg-card border-b border-border shadow-md">
@@ -535,7 +566,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
       </div>
 
       {/* DOCUMENT PREVIEW WRAPPER */}
-      <div className="max-w-[210mm] mx-auto my-6 print:my-0 print:max-w-none">
+      <div className="print-wrapper max-w-[210mm] mx-auto my-6 print:my-0 print:max-w-none">
         
         {/* ======================================================== */}
         {/* 1. PORTADA EJECUTIVA (COVER PAGE) */}
@@ -594,7 +625,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
         {/* 2. ÍNDICE / RESUMEN (TABLE OF CONTENTS) */}
         {/* ======================================================== */}
         {includeIndex && groupedSections.length > 0 && (
-          <div className="content-page print-sheet bg-white text-zinc-900 p-10 md:p-14 mb-8 rounded-2xl print:rounded-none shadow-xl border border-zinc-200">
+          <div className="index-page content-page print-sheet bg-white text-zinc-900 p-10 md:p-14 mb-8 rounded-2xl print:rounded-none shadow-xl border border-zinc-200">
             
             {/* Standard Header */}
             <div className="flex items-center justify-between border-b border-zinc-200 pb-3 mb-8">
@@ -675,7 +706,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
             </div>
 
             {/* Section Headline (exact like PDF original) */}
-            <div className="mb-6">
+            <div className="section-header mb-6">
               <h3 className="text-xl md:text-2xl font-bold text-zinc-900 leading-tight">
                 {sec.title}
               </h3>
