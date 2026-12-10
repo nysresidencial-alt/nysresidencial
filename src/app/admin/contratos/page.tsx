@@ -2,6 +2,7 @@ import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { redirect } from 'next/navigation'
 import { ContratosRenovacionesManager } from '@/components/admin/ContratosRenovacionesManager'
+import { normalizeAdditionalContacts } from '@/lib/contract-contacts'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -70,6 +71,7 @@ export default async function ContratosAdminPage() {
   // Mapear latestVoucher para compatibilidad
   const formattedContracts = contracts.map((c) => ({
     ...c,
+    additionalContacts: normalizeAdditionalContacts(c.additionalContacts),
     latestVoucher: c.vouchers[0] || null,
   }))
 

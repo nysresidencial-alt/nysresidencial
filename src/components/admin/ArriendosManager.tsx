@@ -125,10 +125,9 @@ export function ArriendosManager({
   const [statusMenuContractId, setStatusMenuContractId] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!statusMenuContractId) return
     function handleClickOutside() {
-      if (statusMenuContractId) {
-        setStatusMenuContractId(null)
-      }
+      setStatusMenuContractId(null)
     }
     document.addEventListener('click', handleClickOutside)
     return () => document.removeEventListener('click', handleClickOutside)
@@ -538,6 +537,12 @@ export function ArriendosManager({
         'RUT': c.tenantRut || '',
         'TELÉFONO': c.tenantPhone || '',
         'CORREO': c.tenantEmail || '',
+        'REPRESENTANTE LEGAL': c.legalRepName || '',
+        'RUT REP. LEGAL': c.legalRepRut || '',
+        'CELULAR REP. LEGAL': c.legalRepPhone || '',
+        'CONTACTOS ADICIONALES': (c.additionalContacts || [])
+          .map((ct) => [ct.name, ct.rut, ct.phone, ct.relation].filter(Boolean).join(' / '))
+          .join(' | '),
         'FECHA CONTRATO': c.contractDate || '',
         'RENOVACIÓN': c.renewalPeriod || '',
         'PRÓRROGA AUTOMÁTICA': (c as any).autoRenewal !== false ? 'SÍ' : 'NO',

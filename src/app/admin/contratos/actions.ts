@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { analyzeContractRenewal, toInputDate } from '@/lib/contract-renewals'
+import { normalizeAdditionalContacts } from '@/lib/contract-contacts'
 
 async function checkAuth(action: 'view' | 'create' | 'edit' | 'delete') {
   const session = await requireAdminAuth('vouchers', action)
@@ -56,7 +57,13 @@ export async function updateContractRenewalDates(
     revalidatePath('/admin/arriendos')
     revalidatePath('/admin/vouchers')
 
-    return { success: true, contract: updated }
+    return {
+      success: true,
+      contract: {
+        ...updated,
+        additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
+      },
+    }
   } catch (err: any) {
     console.error('Error updating contract renewal dates:', err)
     return { error: err.message || 'Error al actualizar las fechas del contrato' }
@@ -94,7 +101,14 @@ export async function updateContractNoticeDays(
     revalidatePath('/admin/contratos')
     revalidatePath('/admin/arriendos')
 
-    return { success: true, contract: updated, noticeDays: updated.noticeDays }
+    return {
+      success: true,
+      contract: {
+        ...updated,
+        additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
+      },
+      noticeDays: updated.noticeDays,
+    }
   } catch (err: any) {
     console.error('Error updating notice days:', err)
     return { error: err.message || 'Error al actualizar los días de aviso' }
@@ -132,7 +146,14 @@ export async function toggleContractAutoRenewal(
     revalidatePath('/admin/contratos')
     revalidatePath('/admin/arriendos')
 
-    return { success: true, contract: updated, autoRenewal: updated.autoRenewal }
+    return {
+      success: true,
+      contract: {
+        ...updated,
+        additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
+      },
+      autoRenewal: updated.autoRenewal,
+    }
   } catch (err: any) {
     console.error('Error toggling auto renewal:', err)
     return { error: err.message || 'Error al cambiar la renovación automática' }
@@ -200,7 +221,14 @@ export async function renewContractPeriod(
     revalidatePath('/admin/arriendos')
     revalidatePath('/admin/vouchers')
 
-    return { success: true, contract: updated, newStartDate }
+    return {
+      success: true,
+      contract: {
+        ...updated,
+        additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
+      },
+      newStartDate,
+    }
   } catch (err: any) {
     console.error('Error renewing contract:', err)
     return { error: err.message || 'Error al renovar el contrato' }

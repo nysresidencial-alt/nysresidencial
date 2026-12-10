@@ -1,8 +1,10 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { Prisma } from '@prisma/client'
 import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
+import { AdditionalContact, normalizeAdditionalContacts } from '@/lib/contract-contacts'
 
 async function checkAuth(action: 'view' | 'create' | 'edit' | 'delete') {
   const session = await requireAdminAuth('vouchers', action)
@@ -34,6 +36,10 @@ export interface ContractFormData {
   tenantPhone?: string | null
   tenantEmail?: string | null
   otherContactInfo?: string | null
+  legalRepName?: string | null
+  legalRepRut?: string | null
+  legalRepPhone?: string | null
+  additionalContacts?: AdditionalContact[] | null
   guarantorName?: string | null
   guarantorRut?: string | null
   guarantorRelation?: string | null
@@ -122,6 +128,13 @@ export async function updateContractRecord(contractId: string, data: ContractFor
         tenantPhone: finalTenantPhone,
         tenantEmail: finalTenantEmail,
         otherContactInfo: finalOtherContact,
+        legalRepName: data.legalRepName !== undefined ? (data.legalRepName?.trim() || null) : undefined,
+        legalRepRut: data.legalRepRut !== undefined ? (data.legalRepRut?.trim() || null) : undefined,
+        legalRepPhone: data.legalRepPhone !== undefined ? (data.legalRepPhone?.trim() || null) : undefined,
+        additionalContacts:
+          data.additionalContacts !== undefined
+            ? (normalizeAdditionalContacts(data.additionalContacts) as unknown as Prisma.InputJsonValue)
+            : undefined,
         guarantorName: data.guarantorName !== undefined ? (data.guarantorName?.trim() || null) : undefined,
         guarantorRut: data.guarantorRut !== undefined ? (data.guarantorRut?.trim() || null) : undefined,
         guarantorRelation: data.guarantorRelation?.trim() || null,
@@ -165,6 +178,7 @@ export async function updateContractRecord(contractId: string, data: ContractFor
       success: true,
       contract: {
         ...updated,
+        additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
         auditedAt: updated.auditedAt ? updated.auditedAt.toISOString() : null,
       },
     }
@@ -264,7 +278,13 @@ export async function changeContractStatus(
 
       revalidatePath('/admin/arriendos')
       revalidatePath('/admin/vouchers')
-      return { success: true, contract: updated }
+      return {
+        success: true,
+        contract: {
+          ...updated,
+          additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
+        },
+      }
     }
 
     // Si pasa a Ocupado
@@ -274,7 +294,13 @@ export async function changeContractStatus(
 
       if (isPlaceholder) {
         // Indica que requiere registrar los datos del nuevo arrendatario
-        return { requiresTenantForm: true, contract: existing }
+        return {
+          requiresTenantForm: true,
+          contract: {
+            ...existing,
+            additionalContacts: normalizeAdditionalContacts(existing.additionalContacts),
+          },
+        }
       }
 
       const updated = await prisma.rentalContract.update({
@@ -284,7 +310,13 @@ export async function changeContractStatus(
 
       revalidatePath('/admin/arriendos')
       revalidatePath('/admin/vouchers')
-      return { success: true, contract: updated }
+      return {
+        success: true,
+        contract: {
+          ...updated,
+          additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
+        },
+      }
     }
 
     // Para cualquier otro estado (ej: En Retiro)
@@ -295,7 +327,13 @@ export async function changeContractStatus(
 
     revalidatePath('/admin/arriendos')
     revalidatePath('/admin/vouchers')
-    return { success: true, contract: updated }
+    return {
+      success: true,
+      contract: {
+        ...updated,
+        additionalContacts: normalizeAdditionalContacts(updated.additionalContacts),
+      },
+    }
   } catch (err: any) {
     console.error('Error changing contract status:', err)
     return { error: err.message || 'Error al cambiar el estado de la propiedad' }
@@ -332,6 +370,10 @@ export async function createContractRecord(data: ContractFormData) {
         tenantPhone: data.tenantPhone?.trim() || null,
         tenantEmail: data.tenantEmail?.trim().toLowerCase() || null,
         otherContactInfo: data.otherContactInfo?.trim() || null,
+        legalRepName: data.legalRepName?.trim() || null,
+        legalRepRut: data.legalRepRut?.trim() || null,
+        legalRepPhone: data.legalRepPhone?.trim() || null,
+        additionalContacts: normalizeAdditionalContacts(data.additionalContacts) as unknown as Prisma.InputJsonValue,
         guarantorName: data.guarantorName?.trim() || null,
         guarantorRut: data.guarantorRut?.trim() || null,
         guarantorRelation: data.guarantorRelation?.trim() || null,
@@ -362,6 +404,7 @@ export async function createContractRecord(data: ContractFormData) {
       success: true,
       contract: {
         ...created,
+        additionalContacts: normalizeAdditionalContacts(created.additionalContacts),
         auditedAt: created.auditedAt ? created.auditedAt.toISOString() : null,
       },
     }

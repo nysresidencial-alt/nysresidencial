@@ -1231,6 +1231,7 @@ export function ContratosRenovacionesManager({
       {/* Modal de Ficha Completa */}
       {editingContract && (
         <ContractEditModal
+          key={editingContract.id}
           contract={editingContract}
           companies={companies}
           buildings={buildings}

@@ -3,6 +3,7 @@ import { requireAdminAuth } from '@/lib/admin-auth'
 import { redirect } from 'next/navigation'
 import { ArriendosManager } from '@/components/admin/ArriendosManager'
 import { resolveWorkOrderTasks } from '@/lib/work-order-pdf'
+import { normalizeAdditionalContacts } from '@/lib/contract-contacts'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -88,6 +89,10 @@ export default async function ArriendosAdminPage() {
     tenantPhone: c.tenantPhone,
     tenantEmail: c.tenantEmail,
     otherContactInfo: c.otherContactInfo,
+    legalRepName: c.legalRepName,
+    legalRepRut: c.legalRepRut,
+    legalRepPhone: c.legalRepPhone,
+    additionalContacts: normalizeAdditionalContacts(c.additionalContacts),
     guarantorName: c.guarantorName,
     guarantorRut: c.guarantorRut,
     guarantorRelation: c.guarantorRelation,

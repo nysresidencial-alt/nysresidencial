@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import {
   X,
   Save,
@@ -30,6 +30,9 @@ import {
   Download,
   ClipboardCheck,
   Loader2,
+  Briefcase,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import { DatePickerField } from '@/components/ui/DatePickerField'
 import { ComboboxCustom } from '@/components/ui/ComboboxCustom'
@@ -39,6 +42,10 @@ import {
   toggleContractAudit,
   ContractFormData,
 } from '@/app/admin/arriendos/actions'
+import {
+  AdditionalContact,
+  normalizeAdditionalContacts,
+} from '@/lib/contract-contacts'
 import {
   WorkOrderPdfData,
   downloadWorkOrderPdf,
@@ -76,6 +83,10 @@ export interface ContractItem {
   tenantPhone: string | null
   tenantEmail: string | null
   otherContactInfo: string | null
+  legalRepName?: string | null
+  legalRepRut?: string | null
+  legalRepPhone?: string | null
+  additionalContacts?: AdditionalContact[] | null
   guarantorName?: string | null
   guarantorRut?: string | null
   guarantorRelation: string | null
@@ -177,6 +188,281 @@ const RENEWAL_OPTIONS = [
   'INDEFINIDO',
 ]
 
+interface LegalRepDraft {
+  name: string
+  rut: string
+  phone: string
+}
+
+const EMPTY_CONTACT: AdditionalContact = {
+  name: '',
+  rut: '',
+  phone: '',
+  relation: '',
+}
+
+const FastTextarea = React.memo(function FastTextarea({
+  initialValue,
+  valueRef,
+  onCommit,
+  placeholder,
+  rows = 2,
+  className,
+}: {
+  initialValue: string
+  valueRef: React.MutableRefObject<string>
+  onCommit: (val: string) => void
+  placeholder?: string
+  rows?: number
+  className?: string
+}) {
+  const [localValue, setLocalValue] = useState(initialValue)
+
+  return (
+    <textarea
+      value={localValue}
+      onChange={(e) => {
+        const next = e.target.value
+        valueRef.current = next
+        setLocalValue(next)
+      }}
+      onBlur={() => onCommit(valueRef.current)}
+      placeholder={placeholder}
+      rows={rows}
+      className={className}
+    />
+  )
+})
+
+const LegalRepSection = React.memo(function LegalRepSection({
+  initialValue,
+  valueRef,
+  onCommit,
+}: {
+  initialValue: LegalRepDraft
+  valueRef: React.MutableRefObject<LegalRepDraft>
+  onCommit: (val: LegalRepDraft) => void
+}) {
+  const [draft, setDraft] = useState<LegalRepDraft>(initialValue)
+
+  function updateField(field: keyof LegalRepDraft, val: string) {
+    setDraft((prev) => {
+      const next = { ...prev, [field]: val }
+      valueRef.current = next
+      return next
+    })
+  }
+
+  function handleBlur() {
+    onCommit(valueRef.current)
+  }
+
+  return (
+    <div className="p-4 rounded-2xl bg-muted/20 border border-border space-y-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+        <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+          <Briefcase className="w-3.5 h-3.5" />
+          <span>Representante Legal de la Empresa</span>
+        </span>
+        <span className="text-[11px] text-muted-foreground">
+          Opcional — cuando el arrendatario es empresa o sociedad
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-foreground">Nombre Representante Legal</label>
+          <input
+            type="text"
+            value={draft.name}
+            onChange={(e) => updateField('name', e.target.value)}
+            onBlur={handleBlur}
+            placeholder="Ej: María José Ahumada Barros"
+            className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-foreground">RUT Representante Legal</label>
+          <input
+            type="text"
+            value={draft.rut}
+            onChange={(e) => updateField('rut', e.target.value)}
+            onBlur={handleBlur}
+            placeholder="Ej: 12.345.678-9"
+            className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground font-mono focus:ring-2 focus:ring-primary/20"
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-foreground">Número de Celular</label>
+          <input
+            type="text"
+            value={draft.phone}
+            onChange={(e) => updateField('phone', e.target.value)}
+            onBlur={handleBlur}
+            placeholder="Ej: +56 9 1234 5678"
+            className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+          />
+        </div>
+      </div>
+    </div>
+  )
+})
+
+const AdditionalContactsSection = React.memo(function AdditionalContactsSection({
+  initialContacts,
+  contactsRef,
+  onCommit,
+}: {
+  initialContacts: AdditionalContact[]
+  contactsRef: React.MutableRefObject<AdditionalContact[]>
+  onCommit: (val: AdditionalContact[]) => void
+}) {
+  const [contacts, setContacts] = useState<AdditionalContact[]>(() =>
+    initialContacts.length > 0 ? initialContacts : [{ ...EMPTY_CONTACT }]
+  )
+
+  function syncContacts(next: AdditionalContact[]) {
+    contactsRef.current = next
+    setContacts(next)
+    onCommit(next)
+  }
+
+  function updateContact(index: number, field: keyof AdditionalContact, val: string) {
+    setContacts((prev) => {
+      const next = prev.map((item, idx) => (idx === index ? { ...item, [field]: val } : item))
+      contactsRef.current = next
+      return next
+    })
+  }
+
+  function handleBlur() {
+    onCommit(contactsRef.current)
+  }
+
+  function addContact() {
+    syncContacts([...contacts, { ...EMPTY_CONTACT }])
+  }
+
+  function removeContact(index: number) {
+    if (contacts.length <= 1) {
+      syncContacts([{ ...EMPTY_CONTACT }])
+      return
+    }
+    syncContacts(contacts.filter((_, idx) => idx !== index))
+  }
+
+  return (
+    <div className="p-4 rounded-2xl bg-muted/20 border border-border space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5" />
+            <span>Datos de Contacto</span>
+          </span>
+          <span className="text-[11px] text-muted-foreground block mt-0.5">
+            Personas de contacto de la propiedad (no necesariamente la representante legal)
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={addContact}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-xs font-bold transition-colors cursor-pointer"
+          title="Añadir otro contacto"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Agregar contacto</span>
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        {contacts.map((contact, index) => (
+          <div
+            key={index}
+            className="p-3 rounded-xl bg-background border border-border/80 space-y-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Contacto #{index + 1}
+              </span>
+              <button
+                type="button"
+                onClick={() => removeContact(index)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+                title={contacts.length > 1 ? 'Eliminar contacto' : 'Limpiar contacto'}
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{contacts.length > 1 ? 'Quitar' : 'Limpiar'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Nombre</label>
+                <input
+                  type="text"
+                  value={contact.name}
+                  onChange={(e) => updateContact(index, 'name', e.target.value)}
+                  onBlur={handleBlur}
+                  placeholder="Nombre completo"
+                  className="w-full py-2 px-3 text-sm bg-card border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">RUT</label>
+                <input
+                  type="text"
+                  value={contact.rut}
+                  onChange={(e) => updateContact(index, 'rut', e.target.value)}
+                  onBlur={handleBlur}
+                  placeholder="12.345.678-9"
+                  className="w-full py-2 px-3 text-sm bg-card border border-border rounded-xl text-foreground font-mono focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Número de Celular</label>
+                <input
+                  type="text"
+                  value={contact.phone}
+                  onChange={(e) => updateContact(index, 'phone', e.target.value)}
+                  onBlur={handleBlur}
+                  placeholder="+56 9 1234 5678"
+                  className="w-full py-2 px-3 text-sm bg-card border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-foreground">Relación con Arrendatario</label>
+                <input
+                  type="text"
+                  value={contact.relation}
+                  onChange={(e) => updateContact(index, 'relation', e.target.value)}
+                  onBlur={handleBlur}
+                  placeholder="Ej: Encargado, Socio, Familiar..."
+                  className="w-full py-2 px-3 text-sm bg-card border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        onClick={addContact}
+        className="w-full py-2 rounded-xl border border-dashed border-border hover:border-primary/50 hover:bg-primary/5 text-xs font-semibold text-muted-foreground hover:text-primary inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+      >
+        <Plus className="w-3.5 h-3.5" />
+        <span>Añadir otro contacto</span>
+      </button>
+    </div>
+  )
+})
+
 export function ContractEditModal({
   contract,
   companies,
@@ -214,6 +500,48 @@ export function ContractEditModal({
   const [tenantPhone, setTenantPhone] = useState(contract?.tenantPhone || '')
   const [tenantEmail, setTenantEmail] = useState(contract?.tenantEmail || '')
   const [otherContactInfo, setOtherContactInfo] = useState(contract?.otherContactInfo || '')
+  const otherContactInfoRef = useRef<string>(contract?.otherContactInfo || '')
+
+  // Representante legal y contactos adicionales (se sincronizan en blur/guardar para evitar re-renders por tecla / INP)
+  const [legalRep, setLegalRep] = useState<LegalRepDraft>(() => ({
+    name: contract?.legalRepName || '',
+    rut: contract?.legalRepRut || '',
+    phone: contract?.legalRepPhone || '',
+  }))
+  const legalRepRef = useRef<LegalRepDraft>({
+    name: contract?.legalRepName || '',
+    rut: contract?.legalRepRut || '',
+    phone: contract?.legalRepPhone || '',
+  })
+  const [additionalContacts, setAdditionalContacts] = useState<AdditionalContact[]>(() =>
+    normalizeAdditionalContacts(contract?.additionalContacts)
+  )
+  const additionalContactsRef = useRef<AdditionalContact[]>(
+    normalizeAdditionalContacts(contract?.additionalContacts)
+  )
+
+  const previousTenantHistoryLines = useMemo(() => {
+    const raw = contract?.otherContactInfo || ''
+    if (!raw.includes('Historial previo')) return []
+    return raw.split('\n').filter((l) => l.includes('Historial previo'))
+  }, [contract?.otherContactInfo])
+
+  function resetDraftRefsFromContract(source?: ContractItem | null) {
+    const nextOther = source?.otherContactInfo || ''
+    const nextLegalRep: LegalRepDraft = {
+      name: source?.legalRepName || '',
+      rut: source?.legalRepRut || '',
+      phone: source?.legalRepPhone || '',
+    }
+    const nextContacts = normalizeAdditionalContacts(source?.additionalContacts)
+
+    otherContactInfoRef.current = nextOther
+    setOtherContactInfo(nextOther)
+    legalRepRef.current = nextLegalRep
+    setLegalRep(nextLegalRep)
+    additionalContactsRef.current = nextContacts
+    setAdditionalContacts(nextContacts)
+  }
 
   // Aval / Garantía
   const [guarantorName, setGuarantorName] = useState(contract?.guarantorName || '')
@@ -343,7 +671,11 @@ export function ContractEditModal({
       tenantRut: tenantRut.trim() || null,
       tenantPhone: tenantPhone.trim() || null,
       tenantEmail: tenantEmail.trim() || null,
-      otherContactInfo: otherContactInfo.trim() || null,
+      otherContactInfo: otherContactInfoRef.current.trim() || null,
+      legalRepName: legalRepRef.current.name.trim() || null,
+      legalRepRut: legalRepRef.current.rut.trim() || null,
+      legalRepPhone: legalRepRef.current.phone.trim() || null,
+      additionalContacts: normalizeAdditionalContacts(additionalContactsRef.current),
       guarantorName: guarantorName.trim() || null,
       guarantorRut: guarantorRut.trim() || null,
       guarantorRelation: guarantorRelation.trim() || null,
@@ -379,8 +711,10 @@ export function ContractEditModal({
       const mergedSaved = {
         ...contract,
         ...res.contract,
+        additionalContacts: normalizeAdditionalContacts(res.contract?.additionalContacts),
         workOrders: contract?.workOrders || [],
       }
+      resetDraftRefsFromContract(mergedSaved)
       if (advanceNext && onSaveAndNext) {
         onSaveAndNext(mergedSaved)
       } else {
@@ -406,8 +740,9 @@ export function ContractEditModal({
     contract.tenantName.toLowerCase().includes('sin arrendatario')
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-card border border-border w-full max-w-4xl max-h-[92vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+      <div className="fixed inset-0 bg-black/60" aria-hidden="true" />
+      <div className="relative z-10 bg-card border border-border w-full max-w-4xl max-h-[92vh] rounded-3xl shadow-2xl flex flex-col overflow-hidden">
         
         {/* ======================================================== */}
         {/* HEADER */}
@@ -855,10 +1190,93 @@ export function ContractEditModal({
                     </div>
                   )}
 
-                  {/* Datos de Aval / Contacto Adicional */}
+                  {/* Representante Legal de la Empresa */}
+                  <div className="pt-2 border-t border-border/50 bg-muted/20 p-2.5 rounded-xl">
+                    <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5 mb-1.5">
+                      <Briefcase className="w-3 h-3 text-primary" />
+                      <span>Representante Legal</span>
+                    </span>
+                    {contract.legalRepName || contract.legalRepRut || contract.legalRepPhone ? (
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div className="col-span-2">
+                          <span className="text-muted-foreground block">Nombre:</span>
+                          <span className="font-semibold text-foreground">{contract.legalRepName || 'No registrado'}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block">RUT:</span>
+                          <span className="font-mono font-semibold text-foreground">{contract.legalRepRut || 'Sin RUT'}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block">Celular:</span>
+                          {contract.legalRepPhone ? (
+                            <a
+                              href={`tel:${contract.legalRepPhone}`}
+                              className="text-primary font-semibold hover:underline inline-flex items-center gap-1"
+                            >
+                              <Phone className="w-3 h-3 shrink-0" />
+                              <span>{contract.legalRepPhone}</span>
+                            </a>
+                          ) : (
+                            <span className="text-muted-foreground">Sin celular</span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground">No registrado</span>
+                    )}
+                  </div>
+
+                  {/* Datos de Contacto (personas de contacto de la propiedad) */}
+                  <div className="pt-2 border-t border-border/50 bg-muted/20 p-2.5 rounded-xl">
+                    <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5 mb-1.5">
+                      <Users className="w-3 h-3 text-primary" />
+                      <span>Datos de Contacto</span>
+                    </span>
+                    {contract.additionalContacts && contract.additionalContacts.length > 0 ? (
+                      <div className="space-y-2">
+                        {contract.additionalContacts.map((ct, idx) => (
+                          <div
+                            key={idx}
+                            className="p-2 rounded-lg bg-card border border-border/60 grid grid-cols-2 gap-1.5 text-[11px]"
+                          >
+                            <div>
+                              <span className="text-muted-foreground block">Nombre:</span>
+                              <span className="font-semibold text-foreground">{ct.name || 'Sin nombre'}</span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block">Relación:</span>
+                              <span className="font-semibold text-foreground">{ct.relation || 'No especificada'}</span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block">RUT:</span>
+                              <span className="font-mono font-semibold text-foreground">{ct.rut || 'Sin RUT'}</span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block">Celular:</span>
+                              {ct.phone ? (
+                                <a
+                                  href={`tel:${ct.phone}`}
+                                  className="text-primary font-semibold hover:underline inline-flex items-center gap-1"
+                                >
+                                  <Phone className="w-3 h-3 shrink-0" />
+                                  <span>{ct.phone}</span>
+                                </a>
+                              ) : (
+                                <span className="text-muted-foreground">Sin celular</span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground">Sin contactos registrados</span>
+                    )}
+                  </div>
+
+                  {/* Datos de Aval / Codeudor */}
                   <div className="pt-2 border-t border-border/50 bg-muted/20 p-2.5 rounded-xl">
                     <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider block mb-1.5">
-                      Contacto Adicional / Aval
+                      Aval / Codeudor
                     </span>
                     <div className="grid grid-cols-2 gap-2 text-[11px]">
                       <div>
@@ -1267,9 +1685,10 @@ export function ContractEditModal({
 
                     <div className="space-y-1.5 md:col-span-2">
                       <label className="text-xs font-semibold text-foreground">Otros Datos de Contacto / Notas</label>
-                      <textarea
-                        value={otherContactInfo}
-                        onChange={(e) => setOtherContactInfo(e.target.value)}
+                      <FastTextarea
+                        initialValue={otherContactInfo}
+                        valueRef={otherContactInfoRef}
+                        onCommit={setOtherContactInfo}
                         placeholder="Dirección laboral, referencias, notas adicionales..."
                         rows={2}
                         className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
@@ -1277,30 +1696,41 @@ export function ContractEditModal({
                     </div>
 
                     {/* Tarjeta de Historial de Arrendatarios Anteriores */}
-                    {otherContactInfo && otherContactInfo.includes('Historial previo') && (
+                    {previousTenantHistoryLines.length > 0 && (
                       <div className="p-3.5 rounded-2xl bg-muted/40 border border-border space-y-2 md:col-span-2">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground uppercase tracking-wider">
                           <Clock className="w-3.5 h-3.5 text-primary" />
                           <span>Historial de Arrendatarios Anteriores (Archivado Automático)</span>
                         </div>
                         <div className="space-y-1.5 text-xs">
-                          {otherContactInfo
-                            .split('\n')
-                            .filter((l) => l.includes('Historial previo'))
-                            .map((line, idx) => (
-                              <div key={idx} className="p-2.5 rounded-xl bg-card border border-border/70 text-foreground">
-                                {line.replace(/^\[|\]$/g, '')}
-                              </div>
-                            ))}
+                          {previousTenantHistoryLines.map((line, idx) => (
+                            <div key={idx} className="p-2.5 rounded-xl bg-card border border-border/70 text-foreground">
+                              {line.replace(/^\[|\]$/g, '')}
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}
                   </div>
 
+                  {/* Sección Representante Legal de la Empresa */}
+                  <LegalRepSection
+                    initialValue={legalRep}
+                    valueRef={legalRepRef}
+                    onCommit={setLegalRep}
+                  />
+
+                  {/* Sección Datos de Contacto (separada de Representante Legal, con botón + para añadir múltiples contactos) */}
+                  <AdditionalContactsSection
+                    initialContacts={additionalContacts}
+                    contactsRef={additionalContactsRef}
+                    onCommit={setAdditionalContacts}
+                  />
+
                   {/* Sección Aval */}
                   <div className="p-4 rounded-2xl bg-muted/20 border border-border space-y-4">
                     <span className="text-xs font-bold uppercase tracking-wider text-primary">
-                      Aval / Contacto Adicional
+                      Aval / Codeudor
                     </span>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1657,8 +2087,12 @@ export function ContractEditModal({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isEditing) setMode('view')
-                    else onClose()
+                    if (isEditing) {
+                      resetDraftRefsFromContract(contract)
+                      setMode('view')
+                    } else {
+                      onClose()
+                    }
                   }}
                   className="px-4 py-2 text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 >

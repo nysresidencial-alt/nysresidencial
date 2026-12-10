@@ -179,6 +179,10 @@ model RentalContract {
   tenantPhone           String?       // Teléfono
   tenantEmail           String?       // Correo
   otherContactInfo      String?       // Otros datos
+  legalRepName          String?       // Representante legal de la empresa (si aplica)
+  legalRepRut           String?       // RUT representante legal
+  legalRepPhone         String?       // Celular representante legal
+  additionalContacts    Json?         // Contactos adicionales [{ name, rut, phone, relation }]
   guarantorName         String?       // Nombre completo del aval / codeudor
   guarantorRut          String?       // RUT del aval / codeudor
   guarantorRelation     String?       // Relación con arrendatario (Aval, Esposa, Hija, etc.)
