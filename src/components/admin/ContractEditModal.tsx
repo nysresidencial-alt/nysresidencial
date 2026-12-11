@@ -46,6 +46,7 @@ import {
   AdditionalContact,
   normalizeAdditionalContacts,
 } from '@/lib/contract-contacts'
+import { normalizeAdjustmentCategory } from '@/lib/rent-adjustments'
 import {
   WorkOrderPdfData,
   downloadWorkOrderPdf,
@@ -154,7 +155,12 @@ function formatClpInput(val: number | string | null | undefined): string {
   return num.toLocaleString('es-CL')
 }
 
-const ADJUSTMENT_TYPES = ['IPC', 'UF', 'Porcentaje Fijo', 'Sin Reajuste']
+const ADJUSTMENT_TYPE_OPTIONS = [
+  { value: 'Tasa', label: 'Por Tasa (Semestral — Ene / Jul)' },
+  { value: 'IPC', label: 'Por IPC' },
+  { value: 'UF', label: 'En UF' },
+  { value: 'Sin Reajuste', label: 'Sin Reajuste' },
+]
 const ADJUSTMENT_FREQUENCIES = [
   'Cada 3 meses',
   'Cada 6 meses',
@@ -561,7 +567,10 @@ export function ContractEditModal({
 
   // Valores y Reajuste (formateados con puntos de miles)
   const [baseRent, setBaseRent] = useState(formatClpInput(contract?.baseRent))
-  const [adjustmentType, setAdjustmentType] = useState(contract?.adjustmentType || '')
+  const [adjustmentType, setAdjustmentType] = useState(() => {
+    const normalized = normalizeAdjustmentCategory(contract?.adjustmentType)
+    return normalized === 'Sin Definir' ? '' : normalized
+  })
   const [adjustmentFrequency, setAdjustmentFrequency] = useState(contract?.adjustmentFrequency || '')
   const [paymentDueDay, setPaymentDueDay] = useState(
     contract?.paymentDueDay ? String(contract.paymentDueDay) : ''
@@ -1089,7 +1098,14 @@ export function ContractEditModal({
                     <span className="text-muted-foreground block text-[11px]">Tipo / Frecuencia Reajuste:</span>
                     <span className="text-foreground font-semibold">
                       {contract.adjustmentType || contract.adjustmentFrequency
-                        ? [contract.adjustmentType, contract.adjustmentFrequency].filter(Boolean).join(' · ')
+                        ? [
+                            contract.adjustmentType === 'Tasa'
+                              ? 'Por Tasa'
+                              : contract.adjustmentType,
+                            contract.adjustmentFrequency,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')
                         : 'Sin definir'}
                     </span>
                   </div>
@@ -1853,16 +1869,25 @@ export function ContractEditModal({
                       <label className="text-xs font-semibold text-foreground">Tipo de Reajuste</label>
                       <select
                         value={adjustmentType}
-                        onChange={(e) => setAdjustmentType(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setAdjustmentType(val)
+                          if (val === 'Tasa' && !adjustmentFrequency) {
+                            setAdjustmentFrequency('Cada 6 meses')
+                          }
+                        }}
                         className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground font-semibold focus:ring-2 focus:ring-primary/20 cursor-pointer"
                       >
                         <option value="">-- Sin definir --</option>
-                        {ADJUSTMENT_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
+                        {ADJUSTMENT_TYPE_OPTIONS.map((t) => (
+                          <option key={t.value} value={t.value}>
+                            {t.label}
                           </option>
                         ))}
                       </select>
+                      <span className="text-[10px] text-muted-foreground block leading-tight">
+                        Categoriza este contrato en el módulo de Reajustes
+                      </span>
                     </div>
 
                     <div className="space-y-1.5">

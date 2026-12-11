@@ -30,6 +30,7 @@ import {
   Mail,
   ShieldCheck,
   CalendarClock,
+  TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/components/ThemeProvider';
@@ -86,12 +87,12 @@ export function AdminNavbarClient({ currentUser }: AdminNavProps) {
   // Comprobar si el usuario actual tiene permiso de visualización para un módulo
   function hasPermission(key: string): boolean {
     if (!currentUser) {
-      return key !== 'usuarios' && key !== 'vouchers' && key !== 'arriendos' && key !== 'contratos';
+      return key !== 'usuarios' && key !== 'vouchers' && key !== 'arriendos' && key !== 'contratos' && key !== 'reajustes';
     }
     if (currentUser.isSuperadmin) return true;
 
-    // Dashboard, Vouchers, Arriendos, Contratos, Propietarios, Correos y Carga de Datos exclusivo para Contabilidad (o quien tenga permiso explícito)
-    if (key === 'dashboard' || key === 'vouchers' || key === 'arriendos' || key === 'contratos' || key === 'propietarios' || key === 'datos' || key === 'correos') {
+    // Dashboard, Vouchers, Arriendos, Contratos, Reajustes, Propietarios, Correos y Carga de Datos exclusivo para Contabilidad (o quien tenga permiso explícito)
+    if (key === 'dashboard' || key === 'vouchers' || key === 'arriendos' || key === 'contratos' || key === 'reajustes' || key === 'propietarios' || key === 'datos' || key === 'correos') {
       const isContabilidad = currentUser.roleName?.toLowerCase().includes('contabilidad');
       return Boolean(isContabilidad || (currentUser.permissions?.[key]?.view ?? false));
     }
@@ -141,6 +142,13 @@ export function AdminNavbarClient({ currentUser }: AdminNavProps) {
           href: '/admin/contratos',
           icon: CalendarClock,
           description: 'Control de vigencias, contratos por vencer y cláusulas',
+        },
+        {
+          key: 'reajustes',
+          name: 'Reajustes',
+          href: '/admin/reajustes',
+          icon: TrendingUp,
+          description: 'Reajustes semestrales por tasa, IPC y notificaciones por correo',
         },
         {
           key: 'vouchers',
@@ -310,6 +318,7 @@ export function AdminNavbarClient({ currentUser }: AdminNavProps) {
               { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
               { name: 'Propiedades', href: '/admin/arriendos', icon: Building },
               { name: 'Contratos', href: '/admin/contratos', icon: CalendarClock },
+              { name: 'Reajustes', href: '/admin/reajustes', icon: TrendingUp },
               { name: 'Vouchers', href: '/admin/vouchers', icon: Receipt },
               { name: 'Propietarios', href: '/admin/propietarios', icon: ShieldCheck },
               { name: 'Carga de Datos', href: '/admin/datos', icon: FileSpreadsheet },

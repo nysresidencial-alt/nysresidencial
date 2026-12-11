@@ -33,6 +33,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Wrench,
+  TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/components/ThemeProvider';
@@ -109,6 +110,7 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
         key !== 'vouchers' &&
         key !== 'arriendos' &&
         key !== 'contratos' &&
+        key !== 'reajustes' &&
         key !== 'ordenes_trabajo'
       );
     }
@@ -127,6 +129,7 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
       key === 'vouchers' ||
       key === 'arriendos' ||
       key === 'contratos' ||
+      key === 'reajustes' ||
       key === 'propietarios' ||
       key === 'datos' ||
       key === 'correos'
@@ -178,6 +181,13 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
           href: '/admin/contratos',
           icon: CalendarClock,
           description: 'Control preventivo de vigencias y cláusulas',
+        },
+        {
+          key: 'reajustes',
+          name: 'Reajustes',
+          href: '/admin/reajustes',
+          icon: TrendingUp,
+          description: 'Reajustes semestrales por tasa, IPC y notificaciones',
         },
         {
           key: 'vouchers',

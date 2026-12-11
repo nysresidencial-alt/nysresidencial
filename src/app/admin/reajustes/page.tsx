@@ -1,0 +1,97 @@
+import prisma from '@/lib/db'
+import { requireAdminAuth } from '@/lib/admin-auth'
+import { redirect } from 'next/navigation'
+import { ReajustesManager } from '@/components/admin/ReajustesManager'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = {
+  title: 'Reajustes de Arriendo | NyS Admin',
+  description: 'Gestión de reajustes semestrales por tasa, reglas proporcionales, historial y notificaciones por correo.',
+}
+
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
+
+export default async function ReajustesAdminPage() {
+  const session = await requireAdminAuth('vouchers', 'view')
+
+  const isContabilidad = session.roleName?.toLowerCase().includes('contabilidad')
+  if (!session.isSuperadmin && !isContabilidad) {
+    redirect('/admin')
+  }
+
+  const companies = await prisma.ownerCompany.findMany({
+    select: { id: true, code: true, name: true },
+    orderBy: { code: 'asc' },
+  })
+
+  const contracts = await prisma.rentalContract.findMany({
+    where: {
+      status: 'Ocupado',
+      isOwnerActive: true,
+    },
+    include: {
+      company: {
+        select: { id: true, code: true, name: true },
+      },
+      rentAdjustments: {
+        orderBy: { createdAt: 'desc' },
+      },
+    },
+    orderBy: [
+      { building: 'asc' },
+      { unitNumber: 'asc' },
+    ],
+  })
+
+  const serializedContracts = contracts.map((c) => ({
+    id: c.id,
+    companyId: c.companyId,
+    company: c.company,
+    building: c.building,
+    unitNumber: c.unitNumber,
+    propertyType: c.propertyType,
+    contractDate: c.contractDate,
+    tenantName: c.tenantName,
+    tenantRut: c.tenantRut,
+    tenantEmail: c.tenantEmail,
+    tenantPhone: c.tenantPhone,
+    baseRent: c.baseRent,
+    adjustmentType: c.adjustmentType,
+    adjustmentFrequency: c.adjustmentFrequency,
+    adjustmentPercentage: c.adjustmentPercentage,
+    adjustmentAmount: c.adjustmentAmount,
+    totalRent: c.totalRent,
+    previousRent: c.previousRent,
+    rentAdjustments: c.rentAdjustments.map((adj) => ({
+      id: adj.id,
+      contractId: adj.contractId,
+      periodLabel: adj.periodLabel,
+      effectiveDate: adj.effectiveDate,
+      adjustmentType: adj.adjustmentType,
+      mode: adj.mode,
+      ruleApplied: adj.ruleApplied,
+      monthsElapsed: adj.monthsElapsed,
+      baseRate: adj.baseRate,
+      appliedRate: adj.appliedRate,
+      previousRent: adj.previousRent,
+      adjustmentAmount: adj.adjustmentAmount,
+      newRent: adj.newRent,
+      notes: adj.notes,
+      notifiedAt: adj.notifiedAt ? adj.notifiedAt.toISOString() : null,
+      notifiedTo: adj.notifiedTo,
+      notifiedMode: adj.notifiedMode,
+      createdBy: adj.createdBy,
+      createdAt: adj.createdAt.toISOString(),
+    })),
+  }))
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+      <ReajustesManager
+        initialContracts={serializedContracts}
+        companies={companies}
+      />
+    </div>
+  )
+}

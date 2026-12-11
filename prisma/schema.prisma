@@ -210,8 +210,32 @@ model RentalContract {
   
   vouchers              LeaseVoucher[]
   workOrders            WorkOrder[]
+  rentAdjustments       RentAdjustment[]
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
+}
+
+model RentAdjustment {
+  id                String         @id @default(cuid())
+  contractId        String
+  contract          RentalContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  periodLabel       String         // ej: "Enero 2027", "Julio 2026"
+  effectiveDate     String         // Fecha efectiva ISO YYYY-MM-DD (ej: "2027-01-01")
+  adjustmentType    String         @default("Tasa") // "Tasa", "IPC", "Manual"
+  mode              String         @default("Masivo") // "Masivo", "Manual"
+  ruleApplied       String         // "Completa", "Proporcional", "Exento", "Manual"
+  monthsElapsed     Float?         // Meses transcurridos entre inicio de contrato y fecha del reajuste
+  baseRate          Float          @default(3) // Tasa base del período en % (ej: 3)
+  appliedRate       Float          // Tasa efectiva aplicada en % (ej: 3, 2, 1.5, 0)
+  previousRent      Float          // Canon anterior ($)
+  adjustmentAmount  Float          // Monto del reajuste ($)
+  newRent           Float          // Nuevo canon mensual ($)
+  notes             String?        // Observaciones opcionales
+  notifiedAt        DateTime?      // Último envío de correo
+  notifiedTo        String?        // Correo destinatario del último envío
+  notifiedMode      String?        // "PRUEBA" o "PRODUCCION"
+  createdBy         String?        // Usuario que aplicó el reajuste
+  createdAt         DateTime       @default(now())
 }
 
 model LeaseVoucher {
