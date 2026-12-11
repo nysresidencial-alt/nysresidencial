@@ -1,6 +1,15 @@
 import { parseContractDate } from '@/lib/contract-renewals'
 
 export type AdjustmentCategory = 'Tasa' | 'IPC' | 'UF' | 'Sin Reajuste' | 'Sin Definir'
+export type IpcFrequency = 'SEMESTRAL' | 'ANUAL' | 'SIN_DEFINIR'
+export type ClassificationCode =
+  | ''
+  | 'Tasa'
+  | 'IPC_SEMESTRAL'
+  | 'IPC_ANUAL'
+  | 'IPC'
+  | 'UF'
+  | 'Sin Reajuste'
 
 export type RateRuleType =
   | 'COMPLETA'
@@ -40,6 +49,37 @@ export function normalizeAdjustmentCategory(raw: string | null | undefined): Adj
   if (val.includes('sin reajuste') || val === 'ninguno' || val === 'no aplica') return 'Sin Reajuste'
   if (val.includes('tasa') || val.includes('fijo') || val.includes('porcentaje')) return 'Tasa'
   return 'Sin Definir'
+}
+
+/**
+ * Determina si un contrato IPC se reajusta semestralmente (Cada 6 meses) o anualmente (Cada 12 meses).
+ */
+export function normalizeIpcFrequency(
+  adjustmentType: string | null | undefined,
+  adjustmentFrequency: string | null | undefined
+): IpcFrequency {
+  const combined = `${adjustmentType || ''} ${adjustmentFrequency || ''}`.toLowerCase()
+  if (combined.includes('semestral') || combined.includes('6 mes')) return 'SEMESTRAL'
+  if (combined.includes('anual') || combined.includes('12 mes')) return 'ANUAL'
+  return 'SIN_DEFINIR'
+}
+
+/**
+ * Convierte (adjustmentType, adjustmentFrequency) al código unificado de clasificación en UI.
+ */
+export function getClassificationCode(
+  adjustmentType: string | null | undefined,
+  adjustmentFrequency: string | null | undefined
+): ClassificationCode {
+  const cat = normalizeAdjustmentCategory(adjustmentType)
+  if (cat === 'Sin Definir') return ''
+  if (cat === 'IPC') {
+    const freq = normalizeIpcFrequency(adjustmentType, adjustmentFrequency)
+    if (freq === 'SEMESTRAL') return 'IPC_SEMESTRAL'
+    if (freq === 'ANUAL') return 'IPC_ANUAL'
+    return 'IPC'
+  }
+  return cat
 }
 
 /**

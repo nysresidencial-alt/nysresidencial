@@ -46,7 +46,10 @@ import {
   AdditionalContact,
   normalizeAdditionalContacts,
 } from '@/lib/contract-contacts'
-import { normalizeAdjustmentCategory } from '@/lib/rent-adjustments'
+import {
+  getClassificationCode,
+  normalizeAdjustmentCategory,
+} from '@/lib/rent-adjustments'
 import {
   WorkOrderPdfData,
   downloadWorkOrderPdf,
@@ -157,7 +160,9 @@ function formatClpInput(val: number | string | null | undefined): string {
 
 const ADJUSTMENT_TYPE_OPTIONS = [
   { value: 'Tasa', label: 'Por Tasa (Semestral — Ene / Jul)' },
-  { value: 'IPC', label: 'Por IPC' },
+  { value: 'IPC_SEMESTRAL', label: 'Por IPC — Semestral (Cada 6 meses)' },
+  { value: 'IPC_ANUAL', label: 'Por IPC — Anual (Cada 12 meses)' },
+  { value: 'IPC', label: 'Por IPC (Sin frecuencia definida)' },
   { value: 'UF', label: 'En UF' },
   { value: 'Sin Reajuste', label: 'Sin Reajuste' },
 ]
@@ -567,9 +572,9 @@ export function ContractEditModal({
 
   // Valores y Reajuste (formateados con puntos de miles)
   const [baseRent, setBaseRent] = useState(formatClpInput(contract?.baseRent))
-  const [adjustmentType, setAdjustmentType] = useState(() => {
-    const normalized = normalizeAdjustmentCategory(contract?.adjustmentType)
-    return normalized === 'Sin Definir' ? '' : normalized
+  const [adjustmentType, setAdjustmentType] = useState<string>(() => {
+    const code = getClassificationCode(contract?.adjustmentType, contract?.adjustmentFrequency)
+    return code
   })
   const [adjustmentFrequency, setAdjustmentFrequency] = useState(contract?.adjustmentFrequency || '')
   const [paymentDueDay, setPaymentDueDay] = useState(
@@ -691,8 +696,16 @@ export function ContractEditModal({
       guarantorPhone: guarantorPhone.trim() || null,
       guarantorEmail: guarantorEmail.trim() || null,
       baseRent: parseClp(baseRent),
-      adjustmentType: adjustmentType.trim() || null,
-      adjustmentFrequency: adjustmentFrequency.trim() || null,
+      adjustmentType:
+        adjustmentType === 'IPC_SEMESTRAL' || adjustmentType === 'IPC_ANUAL'
+          ? 'IPC'
+          : adjustmentType.trim() || null,
+      adjustmentFrequency:
+        adjustmentType === 'IPC_SEMESTRAL'
+          ? 'Cada 6 meses'
+          : adjustmentType === 'IPC_ANUAL'
+            ? 'Cada 12 meses'
+            : adjustmentFrequency.trim() || null,
       paymentDueDay: paymentDueDay ? parseInt(paymentDueDay, 10) || null : null,
       adjustmentPercentage: parseFloat(adjustmentPercent) || 0,
       adjustmentAmount: parseClp(adjustmentAmount),
@@ -1872,8 +1885,12 @@ export function ContractEditModal({
                         onChange={(e) => {
                           const val = e.target.value
                           setAdjustmentType(val)
-                          if (val === 'Tasa' && !adjustmentFrequency) {
+                          if (val === 'Tasa' || val === 'IPC_SEMESTRAL') {
                             setAdjustmentFrequency('Cada 6 meses')
+                          } else if (val === 'IPC_ANUAL') {
+                            setAdjustmentFrequency('Cada 12 meses')
+                          } else if (val === 'Sin Reajuste') {
+                            setAdjustmentFrequency('')
                           }
                         }}
                         className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground font-semibold focus:ring-2 focus:ring-primary/20 cursor-pointer"
@@ -1894,7 +1911,18 @@ export function ContractEditModal({
                       <label className="text-xs font-semibold text-foreground">Frecuencia de Reajuste</label>
                       <select
                         value={adjustmentFrequency}
-                        onChange={(e) => setAdjustmentFrequency(e.target.value)}
+                        onChange={(e) => {
+                          const nextFreq = e.target.value
+                          setAdjustmentFrequency(nextFreq)
+                          const cat = normalizeAdjustmentCategory(
+                            adjustmentType.startsWith('IPC') ? 'IPC' : adjustmentType
+                          )
+                          if (cat === 'IPC') {
+                            if (nextFreq === 'Cada 6 meses') setAdjustmentType('IPC_SEMESTRAL')
+                            else if (nextFreq === 'Cada 12 meses') setAdjustmentType('IPC_ANUAL')
+                            else setAdjustmentType('IPC')
+                          }
+                        }}
                         className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground font-semibold focus:ring-2 focus:ring-primary/20 cursor-pointer"
                       >
                         <option value="">-- Sin definir --</option>

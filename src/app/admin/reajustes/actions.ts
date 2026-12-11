@@ -46,21 +46,45 @@ function serializeAdjustment(adj: {
 }
 
 /**
- * Actualiza rápidamente el tipo de reajuste (Tasa, IPC, UF, Sin Reajuste) de un contrato
+ * Actualiza rápidamente el tipo y frecuencia de reajuste (Tasa, IPC Semestral, IPC Anual, UF, Sin Reajuste)
  */
 export async function updateContractAdjustmentType(
   contractId: string,
-  adjustmentType: string | null
+  classificationCode: string | null
 ) {
   await checkAuth('edit')
 
   try {
-    const cleanType = adjustmentType?.trim() || null
+    const code = (classificationCode || '').trim()
+    let adjustmentType: string | null = null
+    let adjustmentFrequency: string | null | undefined = undefined
+
+    if (code === 'Tasa') {
+      adjustmentType = 'Tasa'
+      adjustmentFrequency = 'Cada 6 meses'
+    } else if (code === 'IPC_SEMESTRAL') {
+      adjustmentType = 'IPC'
+      adjustmentFrequency = 'Cada 6 meses'
+    } else if (code === 'IPC_ANUAL') {
+      adjustmentType = 'IPC'
+      adjustmentFrequency = 'Cada 12 meses'
+    } else if (code === 'IPC') {
+      adjustmentType = 'IPC'
+    } else if (code === 'UF') {
+      adjustmentType = 'UF'
+    } else if (code === 'Sin Reajuste') {
+      adjustmentType = 'Sin Reajuste'
+      adjustmentFrequency = null
+    } else {
+      adjustmentType = null
+      adjustmentFrequency = null
+    }
+
     const updated = await prisma.rentalContract.update({
       where: { id: contractId },
       data: {
-        adjustmentType: cleanType,
-        ...(cleanType === 'Tasa' ? { adjustmentFrequency: 'Cada 6 meses' } : {}),
+        adjustmentType,
+        ...(adjustmentFrequency !== undefined ? { adjustmentFrequency } : {}),
       },
       select: {
         id: true,

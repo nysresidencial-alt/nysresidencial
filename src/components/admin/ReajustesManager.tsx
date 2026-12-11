@@ -20,16 +20,21 @@ import {
   Info,
   Building,
   Sparkles,
+  Eye,
 } from 'lucide-react'
 import {
   AdjustmentCategory,
   calculateSemiannualRateAdjustment,
   formatClp,
+  getClassificationCode,
   getDefaultSemiannualPeriod,
   getSemiannualPeriodOptions,
+  IpcFrequency,
   normalizeAdjustmentCategory,
+  normalizeIpcFrequency,
   normalizePercentToDisplay,
 } from '@/lib/rent-adjustments'
+import { buildReajusteEmail } from '@/lib/reajuste-email-template'
 import { formatDisplayDate } from '@/lib/contract-renewals'
 import {
   applyManualRentAdjustment,
@@ -89,16 +94,27 @@ interface ReajustesManagerProps {
 
 type CategoryTab = 'Tasa' | 'Sin Definir' | 'IPC' | 'Otros'
 type StatusFilter = 'TODOS' | 'PENDIENTES' | 'APLICADOS' | 'PROPORCIONALES' | 'EXENTOS'
+type IpcFreqFilter = 'TODOS' | 'SEMESTRAL' | 'ANUAL' | 'SIN_DEFINIR'
 
 const TEST_EMAIL = 'administracion@sunrisechile.cl'
 
 const CATEGORY_SELECT_OPTIONS: { value: string; label: string }[] = [
   { value: '', label: 'Sin definir' },
   { value: 'Tasa', label: 'Por Tasa (Semestral)' },
-  { value: 'IPC', label: 'Por IPC' },
+  { value: 'IPC_SEMESTRAL', label: 'Por IPC — Semestral' },
+  { value: 'IPC_ANUAL', label: 'Por IPC — Anual' },
   { value: 'UF', label: 'En UF' },
   { value: 'Sin Reajuste', label: 'Sin Reajuste' },
 ]
+
+const CLASSIFICATION_LABELS: Record<string, string> = {
+  Tasa: 'Por Tasa (Semestral)',
+  IPC_SEMESTRAL: 'Por IPC — Semestral',
+  IPC_ANUAL: 'Por IPC — Anual',
+  IPC: 'Por IPC',
+  UF: 'En UF',
+  'Sin Reajuste': 'Sin Reajuste',
+}
 
 export function ReajustesManager({ initialContracts, companies }: ReajustesManagerProps) {
   const periodOptions = useMemo(() => getSemiannualPeriodOptions(), [])
@@ -113,9 +129,15 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
   const [searchTerm, setSearchTerm] = useState('')
   const [filterCompany, setFilterCompany] = useState('TODAS')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('TODOS')
+  const [ipcFreqFilter, setIpcFreqFilter] = useState<IpcFreqFilter>('TODOS')
 
   // Modo de envío de correos (Prueba por defecto por seguridad)
   const [emailMode, setEmailMode] = useState<'PRUEBA' | 'PRODUCCION'>('PRUEBA')
+
+  // Vista previa de correo y envío de prueba directa
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false)
+  const [previewSource, setPreviewSource] = useState<string>('SAMPLE_COMPLETA')
+  const [isSendingPreviewTest, setIsSendingPreviewTest] = useState(false)
 
   // Selección y despliegue
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -158,10 +180,15 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
     setFeedback({ text, type })
   }
 
-  // Enriquecer cada contrato con su categoría normalizada, estado en el período activo y cálculo automático
+  // Enriquecer cada contrato con su categoría normalizada, frecuencia IPC, estado en el período activo y cálculo automático
   const enrichedContracts = useMemo(() => {
     return contracts.map((c) => {
       const category = normalizeAdjustmentCategory(c.adjustmentType)
+      const ipcFrequency: IpcFrequency =
+        category === 'IPC'
+          ? normalizeIpcFrequency(c.adjustmentType, c.adjustmentFrequency)
+          : 'SIN_DEFINIR'
+      const classificationCode = getClassificationCode(c.adjustmentType, c.adjustmentFrequency)
       const currentRent = Math.round(c.totalRent || c.baseRent || 0)
       const periodAdjustment =
         c.rentAdjustments.find(
@@ -178,6 +205,8 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
       return {
         ...c,
         category,
+        ipcFrequency,
+        classificationCode,
         currentRent,
         periodAdjustment,
         latestAdjustment,
@@ -185,6 +214,25 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
       }
     })
   }, [contracts, activePeriod, baseRatePercent])
+
+  // Métricas específicas para contratos "Por IPC" (Semestral vs Anual)
+  const ipcStats = useMemo(() => {
+    let semestral = 0
+    let anual = 0
+    let sinDefinir = 0
+    for (const c of enrichedContracts) {
+      if (c.category !== 'IPC') continue
+      if (c.ipcFrequency === 'SEMESTRAL') semestral++
+      else if (c.ipcFrequency === 'ANUAL') anual++
+      else sinDefinir++
+    }
+    return {
+      total: semestral + anual + sinDefinir,
+      semestral,
+      anual,
+      sinDefinir,
+    }
+  }, [enrichedContracts])
 
   // Contadores por pestaña de categoría
   const tabCounts = useMemo(() => {
@@ -260,6 +308,10 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
         if (statusFilter === 'EXENTOS' && (c.periodAdjustment || c.calc.eligible)) return false
       }
 
+      if (activeTab === 'IPC' && ipcFreqFilter !== 'TODOS') {
+        if (c.ipcFrequency !== ipcFreqFilter) return false
+      }
+
       if (term) {
         const hay = `${c.building} ${c.unitNumber} ${c.tenantName} ${c.tenantEmail || ''} ${c.company?.code || ''} ${c.company?.name || ''}`.toLowerCase()
         if (!hay.includes(term)) return false
@@ -267,7 +319,7 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
 
       return true
     })
-  }, [enrichedContracts, activeTab, filterCompany, statusFilter, searchTerm])
+  }, [enrichedContracts, activeTab, filterCompany, statusFilter, ipcFreqFilter, searchTerm])
 
   // Contratos elegibles para el reajuste masivo (si hay selección manual en "Por Tasa", usa los elegibles de la selección; si no, todos los elegibles de la vista filtrada)
   const massivePreview = useMemo(() => {
@@ -351,10 +403,114 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
     )
     showFeedback(
       nextType
-        ? `Contrato categorizado como "${nextType === 'Tasa' ? 'Por Tasa' : nextType}"`
+        ? `Contrato categorizado como "${CLASSIFICATION_LABELS[nextType] || nextType}"`
         : 'Categoría de reajuste limpiada',
       'info'
     )
+  }
+
+  // Datos y HTML de la vista previa del correo
+  const previewSamplePayload = useMemo(() => {
+    if (previewSource === 'SAMPLE_PROPORCIONAL') {
+      const rate = Math.round(((3 / 6) * baseRatePercent) * 100) / 100
+      const prevRent = 450000
+      const delta = Math.round(prevRent * (rate / 100))
+      return {
+        tenantName: 'María José Ahumada Barros',
+        tenantEmail: 'cliente@ejemplo.cl',
+        building: 'LIBERTADOR',
+        unitNumber: 'D-201',
+        periodLabel: activePeriod.label,
+        effectiveDate: activePeriod.effectiveDate,
+        previousRent: prevRent,
+        adjustmentAmount: delta,
+        newRent: prevRent + delta,
+        appliedRate: rate,
+        baseRate: baseRatePercent,
+        ruleApplied: `Proporcional (3m → ${rate}%)`,
+        monthsElapsed: 3,
+        notes: null as string | null,
+      }
+    }
+
+    if (previewSource !== 'SAMPLE_COMPLETA') {
+      const real = enrichedContracts.find((c) => c.id === previewSource)
+      if (real) {
+        const adj = real.periodAdjustment
+        return {
+          tenantName: real.tenantName,
+          tenantEmail: real.tenantEmail,
+          building: real.building,
+          unitNumber: real.unitNumber,
+          periodLabel: adj ? adj.periodLabel : activePeriod.label,
+          effectiveDate: adj ? adj.effectiveDate : activePeriod.effectiveDate,
+          previousRent: adj ? adj.previousRent : real.calc.previousRent,
+          adjustmentAmount: adj ? adj.adjustmentAmount : real.calc.adjustmentAmount,
+          newRent: adj ? adj.newRent : real.calc.newRent,
+          appliedRate: adj ? adj.appliedRate : real.calc.appliedRate,
+          baseRate: adj ? adj.baseRate : real.calc.baseRate,
+          ruleApplied: adj ? adj.ruleApplied : real.calc.ruleLabel,
+          monthsElapsed: adj ? adj.monthsElapsed : real.calc.monthsElapsed,
+          notes: adj ? adj.notes : null,
+        }
+      }
+    }
+
+    const prevRent = 500000
+    const delta = Math.round(prevRent * (baseRatePercent / 100))
+    return {
+      tenantName: 'Juan Pérez González',
+      tenantEmail: 'arrendatario@ejemplo.cl',
+      building: 'AMALFI',
+      unitNumber: 'E-502',
+      periodLabel: activePeriod.label,
+      effectiveDate: activePeriod.effectiveDate,
+      previousRent: prevRent,
+      adjustmentAmount: delta,
+      newRent: prevRent + delta,
+      appliedRate: baseRatePercent,
+      baseRate: baseRatePercent,
+      ruleApplied: `Completa (${baseRatePercent}%)`,
+      monthsElapsed: 12,
+      notes: null as string | null,
+    }
+  }, [previewSource, enrichedContracts, activePeriod, baseRatePercent])
+
+  const previewEmail = useMemo(() => {
+    return buildReajusteEmail({
+      ...previewSamplePayload,
+      isTestMode: emailMode === 'PRUEBA',
+      testEmailTarget: TEST_EMAIL,
+    })
+  }, [previewSamplePayload, emailMode])
+
+  async function handleSendPreviewTestEmail() {
+    setIsSendingPreviewTest(true)
+    try {
+      const response = await fetch('/api/admin/reajustes/send-notification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          previewSample: true,
+          testEmail: TEST_EMAIL,
+          sample: previewSamplePayload,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || data.error) {
+        showFeedback(data.error || 'Error al enviar correo de prueba', 'error')
+      } else {
+        showFeedback(
+          data.message || `Correo de prueba enviado a ${TEST_EMAIL}`,
+          'success'
+        )
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error de red al enviar correo de prueba'
+      showFeedback(msg, 'error')
+    } finally {
+      setIsSendingPreviewTest(false)
+    }
   }
 
   async function handleExecuteMassive() {
@@ -712,23 +868,34 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsEmailModalOpen(true)}
-          disabled={emailTargets.length === 0}
-          className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-            emailMode === 'PRUEBA'
-              ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-xs'
-              : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-          }`}
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>
-            {emailMode === 'PRUEBA'
-              ? `Enviar Prueba (${emailTargets.length})`
-              : `Notificar Arrendatarios (${emailTargets.length})`}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsPreviewModalOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-background hover:bg-muted text-foreground border border-border transition-all cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5 text-primary" />
+            <span>Ver correo / Prueba</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsEmailModalOpen(true)}
+            disabled={emailTargets.length === 0}
+            className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              emailMode === 'PRUEBA'
+                ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-xs'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+            }`}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>
+              {emailMode === 'PRUEBA'
+                ? `Enviar Prueba (${emailTargets.length})`
+                : `Notificar Arrendatarios (${emailTargets.length})`}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* ============================================================ */}
@@ -753,6 +920,7 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
                   setActiveTab(tab.id)
                   setSelectedIds(new Set())
                   setStatusFilter('TODOS')
+                  setIpcFreqFilter('TODOS')
                 }}
                 className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   isActive
@@ -849,13 +1017,77 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
         </div>
       )}
 
-      {/* Aviso contextual en pestañas IPC y Sin Clasificar */}
+      {/* Resumen y aviso contextual en pestaña IPC */}
       {activeTab === 'IPC' && (
-        <div className="p-4 rounded-2xl bg-muted/40 border border-border flex items-start gap-3 text-xs text-muted-foreground">
-          <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-          <div>
-            <strong className="text-foreground">Reajuste automático por IPC (próxima etapa):</strong>{' '}
-            aquí aparecen todos los contratos clasificados bajo modalidad IPC. Puedes consultar su canon vigente o expandir cualquier fila para registrar un reajuste manual cuando corresponda.
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => setIpcFreqFilter(ipcFreqFilter === 'SEMESTRAL' ? 'TODOS' : 'SEMESTRAL')}
+              className={`text-left bg-card border rounded-2xl p-4 transition-all cursor-pointer ${
+                ipcFreqFilter === 'SEMESTRAL'
+                  ? 'border-primary ring-2 ring-primary/20'
+                  : 'border-border hover:border-primary/40'
+              }`}
+            >
+              <span className="text-[11px] font-semibold text-muted-foreground block">
+                IPC Semestral (Cada 6 meses)
+              </span>
+              <div className="text-2xl font-black text-blue-600 dark:text-blue-400 tabular-nums mt-1">
+                {ipcStats.semestral}
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                Contratos IPC con reajuste cada 6m
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIpcFreqFilter(ipcFreqFilter === 'ANUAL' ? 'TODOS' : 'ANUAL')}
+              className={`text-left bg-card border rounded-2xl p-4 transition-all cursor-pointer ${
+                ipcFreqFilter === 'ANUAL'
+                  ? 'border-primary ring-2 ring-primary/20'
+                  : 'border-border hover:border-primary/40'
+              }`}
+            >
+              <span className="text-[11px] font-semibold text-muted-foreground block">
+                IPC Anual (Cada 12 meses)
+              </span>
+              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
+                {ipcStats.anual}
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                Contratos IPC con reajuste anual
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIpcFreqFilter(ipcFreqFilter === 'SIN_DEFINIR' ? 'TODOS' : 'SIN_DEFINIR')}
+              className={`text-left bg-card border rounded-2xl p-4 transition-all cursor-pointer ${
+                ipcFreqFilter === 'SIN_DEFINIR'
+                  ? 'border-amber-500 ring-2 ring-amber-500/20'
+                  : 'border-border hover:border-amber-500/40'
+              }`}
+            >
+              <span className="text-[11px] font-semibold text-muted-foreground block">
+                IPC sin frecuencia definida
+              </span>
+              <div className="text-2xl font-black text-amber-600 dark:text-amber-400 tabular-nums mt-1">
+                {ipcStats.sinDefinir}
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                Clasificar como Semestral o Anual
+              </span>
+            </button>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-muted/40 border border-border flex items-start gap-3 text-xs text-muted-foreground">
+            <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <div>
+              <strong className="text-foreground">Clasificación IPC (Semestral / Anual):</strong>{' '}
+              puedes asignar cada contrato como <em>Por IPC — Semestral</em> o <em>Por IPC — Anual</em> en 1 clic desde la columna Categoría. El cálculo automático por variación IPC se integrará en la próxima etapa (por ahora puedes registrar reajustes manuales desplegando cualquier fila).
+            </div>
           </div>
         </div>
       )}
@@ -910,6 +1142,19 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
               <option value="PROPORCIONALES">Solo proporcionales (&gt;2 y &lt;6m)</option>
               <option value="EXENTOS">Solo exentos (≤2m)</option>
               <option value="APLICADOS">Ya aplicados en {activePeriod.label}</option>
+            </select>
+          )}
+
+          {activeTab === 'IPC' && (
+            <select
+              value={ipcFreqFilter}
+              onChange={(e) => setIpcFreqFilter(e.target.value as IpcFreqFilter)}
+              className="py-2 px-3 text-xs bg-card border border-border rounded-xl text-foreground cursor-pointer"
+            >
+              <option value="TODOS">Todas las frecuencias IPC</option>
+              <option value="SEMESTRAL">Solo IPC Semestral (6m)</option>
+              <option value="ANUAL">Solo IPC Anual (12m)</option>
+              <option value="SIN_DEFINIR">IPC sin frecuencia</option>
             </select>
           )}
         </div>
@@ -1027,17 +1272,33 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
                         {/* Categoría inline */}
                         <td className="py-3.5 px-3 align-top">
                           <select
-                            value={c.category === 'Sin Definir' ? '' : c.category}
+                            value={c.classificationCode === 'IPC' ? '' : c.classificationCode}
                             disabled={updatingCategoryId === c.id}
                             onChange={(e) => handleCategoryChange(c.id, e.target.value)}
                             className="py-1 px-2 text-[11px] font-semibold bg-background border border-border rounded-lg text-foreground cursor-pointer disabled:opacity-50"
                           >
+                            {c.classificationCode === 'IPC' && (
+                              <option value="">Por IPC (definir frecuencia...)</option>
+                            )}
                             {CATEGORY_SELECT_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>
                                 {opt.label}
                               </option>
                             ))}
                           </select>
+                          {c.category === 'IPC' && c.ipcFrequency !== 'SIN_DEFINIR' && (
+                            <div className="mt-1">
+                              <span
+                                className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  c.ipcFrequency === 'ANUAL'
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                                }`}
+                              >
+                                {c.ipcFrequency === 'ANUAL' ? 'Anual (12m)' : 'Semestral (6m)'}
+                              </span>
+                            </div>
+                          )}
                         </td>
 
                         {/* Canon Vigente y Reajuste Actual */}
@@ -1491,6 +1752,132 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
                     : `Confirmar Envío (${emailTargets.length})`}
                 </span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ============================================================ */}
+      {/* 9. MODAL DE VISTA PREVIA DEL CORREO Y ENVÍO DE PRUEBA DIRECTA */}
+      {/* ============================================================ */}
+      {isPreviewModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/60"
+            aria-hidden="true"
+            onClick={() => !isSendingPreviewTest && setIsPreviewModalOpen(false)}
+          />
+          <div className="relative z-10 bg-card border border-border rounded-3xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black text-foreground flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-primary" />
+                  <span>Estructura del Correo de Reajuste (Vista Previa)</span>
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Revisa el diseño exacto antes de notificar y envía un correo de prueba a{' '}
+                  <span className="font-mono text-foreground">{TEST_EMAIL}</span> sin modificar contratos.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSendingPreviewTest}
+                onClick={() => setIsPreviewModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-muted text-muted-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-6 py-3 bg-muted/25 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 flex-1">
+                <span className="font-bold text-muted-foreground shrink-0">Previsualizar con:</span>
+                <select
+                  value={previewSource}
+                  onChange={(e) => setPreviewSource(e.target.value)}
+                  className="flex-1 max-w-md py-1.5 px-2.5 text-xs font-semibold bg-background border border-border rounded-xl text-foreground cursor-pointer"
+                >
+                  <option value="SAMPLE_COMPLETA">
+                    Ejemplo — Tasa Completa ({baseRatePercent}%)
+                  </option>
+                  <option value="SAMPLE_PROPORCIONAL">
+                    Ejemplo — Tasa Proporcional (3 meses)
+                  </option>
+                  {enrichedContracts.length > 0 && (
+                    <optgroup label="Contratos reales de tu cartera">
+                      {enrichedContracts.slice(0, 60).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.building} {c.unitNumber} — {c.tenantName}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+
+              <span className="text-[11px] font-semibold text-muted-foreground">
+                Vista actual:{' '}
+                <strong className={emailMode === 'PRUEBA' ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
+                  {emailMode === 'PRUEBA' ? 'Modo Prueba' : 'Modo Producción'}
+                </strong>
+              </span>
+            </div>
+
+            {/* Metadatos del correo */}
+            <div className="px-6 py-2.5 bg-background border-b border-border text-xs space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground font-semibold w-16 shrink-0">Asunto:</span>
+                <span className="font-bold text-foreground truncate">{previewEmail.subject}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground font-semibold w-16 shrink-0">Para:</span>
+                <span className="font-mono text-[11px] text-foreground">
+                  {emailMode === 'PRUEBA'
+                    ? `${TEST_EMAIL} (prueba · real: ${previewSamplePayload.tenantEmail || 'sin correo'})`
+                    : previewSamplePayload.tenantEmail || 'Sin correo registrado'}
+                </span>
+              </div>
+            </div>
+
+            {/* Render exacto del HTML del correo */}
+            <div className="flex-1 overflow-hidden bg-zinc-100 dark:bg-zinc-900">
+              <iframe
+                title="Vista previa del correo de reajuste"
+                srcDoc={previewEmail.html}
+                className="w-full h-[460px] border-0 bg-zinc-100"
+              />
+            </div>
+
+            <div className="px-6 py-3.5 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-muted-foreground">
+                El envío de prueba no altera ningún monto ni historial de contratos.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSendingPreviewTest}
+                  onClick={() => setIsPreviewModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  disabled={isSendingPreviewTest}
+                  onClick={handleSendPreviewTestEmail}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {isSendingPreviewTest ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isSendingPreviewTest
+                      ? 'Enviando prueba...'
+                      : `Enviar correo de prueba a ${TEST_EMAIL}`}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
