@@ -1,0 +1,410 @@
+/* ==========================================================================
+   NyS Residencial — Sistema de Diseño Administrativo Aislado (.admin-shell)
+   Fase 1: Tokens, paletas claro/oscuro WCAG 2.2 AA, tipografía, radios y foco.
+   100% encapsulado en .admin-shell. No altera :root, html, body ni la web pública.
+   ========================================================================== */
+
+.admin-shell,
+.admin-shell[data-admin-theme="light"],
+html.dark .admin-shell[data-admin-theme="light"],
+html.light .admin-shell[data-admin-theme="light"] {
+  color-scheme: light;
+
+  /* --- Superficies y tintas (Modo Claro — Stripe / Attio) --- */
+  --adm-bg: #f8fafc;
+  --adm-surface: #ffffff;
+  --adm-surface-subtle: #f1f5f9;
+  --adm-surface-hover: #f1f5f9;
+  --adm-surface-row-hover: #f8fafc;
+
+  --adm-ink: #0f172a;
+  --adm-ink-secondary: #475569;
+  --adm-ink-muted: #526074;
+
+  --adm-border: #e2e8f0;
+  --adm-border-subtle: #eef2f6;
+  --adm-border-control: #8290a2;
+  --adm-border-control-hover: #64748b;
+
+  /* --- Marca NyS (#CE1156) --- */
+  --adm-brand: #ce1156;
+  --adm-brand-hover: #b00e49;
+  --adm-brand-active: #940b3d;
+  --adm-brand-foreground: #ffffff;
+  --adm-brand-text: #b00e49;
+  --adm-brand-tint: #fdf2f6;
+  --adm-brand-tint-ink: #a60d45;
+  --adm-brand-tint-border: #f7c6d8;
+
+  /* --- Foco visible WCAG 2.2 AA --- */
+  --adm-focus-ring: #ce1156;
+  --adm-focus-offset: #ffffff;
+
+  /* --- Colores semánticos verificados WCAG 2.2 AA (>= 4.5:1) --- */
+  --adm-success-bg: #ecfdf5;
+  --adm-success-ink: #047857;
+  --adm-success-border: #a7f3d0;
+  --adm-success-dot: #10b981;
+
+  --adm-warning-bg: #fffbeb;
+  --adm-warning-ink: #92400e;
+  --adm-warning-border: #fde68a;
+  --adm-warning-dot: #f59e0b;
+  --adm-warning-solid-bg: #b45309;
+  --adm-warning-solid-ink: #ffffff;
+
+  --adm-danger-bg: #fef2f2;
+  --adm-danger-ink: #b91c1c;
+  --adm-danger-border: #fecaca;
+  --adm-danger-dot: #ef4444;
+  --adm-danger-solid-bg: #dc2626;
+  --adm-danger-solid-hover: #b91c1c;
+  --adm-danger-solid-ink: #ffffff;
+
+  --adm-info-bg: #eff6ff;
+  --adm-info-ink: #1d4ed8;
+  --adm-info-border: #bfdbfe;
+  --adm-info-dot: #3b82f6;
+
+  --adm-purple-bg: #f5f3ff;
+  --adm-purple-ink: #6d28d9;
+  --adm-purple-border: #ddd6fe;
+  --adm-purple-dot: #8b5cf6;
+
+  --adm-neutral-bg: #f1f5f9;
+  --adm-neutral-ink: #475569;
+  --adm-neutral-border: #cbd5e1;
+  --adm-neutral-dot: #64748b;
+
+  /* --- Backdrop y sombras --- */
+  --adm-backdrop: rgba(15, 23, 42, 0.45);
+  --adm-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --adm-shadow-md: 0 10px 28px -6px rgba(15, 23, 42, 0.14), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+  --adm-shadow-drawer: -12px 0 36px -8px rgba(15, 23, 42, 0.18);
+  --adm-shadow-sticky-r: 6px 0 12px -6px rgba(15, 23, 42, 0.12);
+  --adm-shadow-sticky-l: -6px 0 12px -6px rgba(15, 23, 42, 0.12);
+
+  /* --- Tipografía (ajustada: H1 24px, tabla 13-14px, headers/badges 12px, form 14px, aux 11px) --- */
+  --adm-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --adm-font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  /* --- Radios propios del panel administrativo --- */
+  --adm-radius-xs: 4px;
+  --adm-radius-sm: 6px;
+  --adm-radius-md: 8px;
+  --adm-radius-lg: 12px;
+  --adm-radius-full: 9999px;
+
+  /* --- Transiciones breves y fluidas --- */
+  --adm-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --adm-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --adm-duration-fast: 150ms;
+  --adm-duration-normal: 200ms;
+  --adm-duration-drawer: 220ms;
+
+  /* --- Aislamiento de variables heredadas de Tailwind/shadcn dentro de .admin-shell --- */
+  --background: var(--adm-bg);
+  --foreground: var(--adm-ink);
+  --card: var(--adm-surface);
+  --card-foreground: var(--adm-ink);
+  --popover: var(--adm-surface);
+  --popover-foreground: var(--adm-ink);
+  --primary: var(--adm-brand);
+  --primary-foreground: var(--adm-brand-foreground);
+  --muted: var(--adm-surface-subtle);
+  --muted-foreground: var(--adm-ink-secondary);
+  --accent: var(--adm-surface-subtle);
+  --accent-foreground: var(--adm-ink);
+  --destructive: var(--adm-danger-ink);
+  --border: var(--adm-border);
+  --input: var(--adm-border-control);
+  --ring: var(--adm-focus-ring);
+  --sidebar: var(--adm-surface-subtle);
+  --sidebar-foreground: var(--adm-ink);
+  --sidebar-primary: var(--adm-brand);
+  --sidebar-primary-foreground: var(--adm-brand-foreground);
+  --sidebar-accent: var(--adm-surface);
+  --sidebar-accent-foreground: var(--adm-ink);
+  --sidebar-border: var(--adm-border);
+  --sidebar-ring: var(--adm-focus-ring);
+
+  --radius: 8px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-3xl: 16px;
+  --radius-4xl: 20px;
+
+  font-family: var(--adm-font-sans);
+  background-color: var(--adm-bg);
+  color: var(--adm-ink);
+}
+
+/* ==========================================================================
+   Modo Oscuro Neutro (Carbón / Vercel) — Independiente del tema global
+   ========================================================================== */
+
+.admin-shell[data-admin-theme="dark"],
+html.light .admin-shell[data-admin-theme="dark"],
+html.dark .admin-shell[data-admin-theme="dark"] {
+  color-scheme: dark;
+
+  --adm-bg: #0a0a0c;
+  --adm-surface: #111114;
+  --adm-surface-subtle: #18181b;
+  --adm-surface-hover: #222227;
+  --adm-surface-row-hover: #18181b;
+
+  --adm-ink: #f4f4f5;
+  --adm-ink-secondary: #a1a1aa;
+  --adm-ink-muted: #9ca3af;
+
+  --adm-border: #27272a;
+  --adm-border-subtle: #1f1f23;
+  --adm-border-control: #666672;
+  --adm-border-control-hover: #858594;
+
+  /* Marca NyS: #CE1156 para CTA sólidos con blanco; #F4729B para texto/enlaces (6.94:1) */
+  --adm-brand: #ce1156;
+  --adm-brand-hover: #e01b63;
+  --adm-brand-active: #b00e49;
+  --adm-brand-foreground: #ffffff;
+  --adm-brand-text: #f4729b;
+  --adm-brand-tint: #2a121b;
+  --adm-brand-tint-ink: #f990b2;
+  --adm-brand-tint-border: #592038;
+
+  --adm-focus-ring: #f4729b;
+  --adm-focus-offset: #111114;
+
+  --adm-success-bg: #06281e;
+  --adm-success-ink: #34d399;
+  --adm-success-border: #065f46;
+  --adm-success-dot: #34d399;
+
+  --adm-warning-bg: #2b1c06;
+  --adm-warning-ink: #fbbf24;
+  --adm-warning-border: #78350f;
+  --adm-warning-dot: #fbbf24;
+  --adm-warning-solid-bg: #f59e0b;
+  --adm-warning-solid-ink: #0a0a0c;
+
+  --adm-danger-bg: #2d0f12;
+  --adm-danger-ink: #f87171;
+  --adm-danger-border: #7f1d1d;
+  --adm-danger-dot: #f87171;
+  --adm-danger-solid-bg: #dc2626;
+  --adm-danger-solid-hover: #ef4444;
+  --adm-danger-solid-ink: #ffffff;
+
+  --adm-info-bg: #0c1e38;
+  --adm-info-ink: #60a5fa;
+  --adm-info-border: #1e3a8a;
+  --adm-info-dot: #60a5fa;
+
+  --adm-purple-bg: #1f1135;
+  --adm-purple-ink: #c084fc;
+  --adm-purple-border: #581c87;
+  --adm-purple-dot: #c084fc;
+
+  --adm-neutral-bg: #18181b;
+  --adm-neutral-ink: #a1a1aa;
+  --adm-neutral-border: #3f3f46;
+  --adm-neutral-dot: #a1a1aa;
+
+  --adm-backdrop: rgba(0, 0, 0, 0.72);
+  --adm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --adm-shadow-md: 0 14px 36px -6px rgba(0, 0, 0, 0.6), 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+  --adm-shadow-drawer: -16px 0 44px -8px rgba(0, 0, 0, 0.75);
+  --adm-shadow-sticky-r: 8px 0 16px -6px rgba(0, 0, 0, 0.55);
+  --adm-shadow-sticky-l: -8px 0 16px -6px rgba(0, 0, 0, 0.55);
+
+  --background: var(--adm-bg);
+  --foreground: var(--adm-ink);
+  --card: var(--adm-surface);
+  --card-foreground: var(--adm-ink);
+  --popover: var(--adm-surface);
+  --popover-foreground: var(--adm-ink);
+  --primary: var(--adm-brand);
+  --primary-foreground: var(--adm-brand-foreground);
+  --muted: var(--adm-surface-subtle);
+  --muted-foreground: var(--adm-ink-secondary);
+  --accent: var(--adm-surface-hover);
+  --accent-foreground: var(--adm-ink);
+  --destructive: var(--adm-danger-ink);
+  --border: var(--adm-border);
+  --input: var(--adm-border-control);
+  --ring: var(--adm-focus-ring);
+  --sidebar: var(--adm-bg);
+  --sidebar-foreground: var(--adm-ink);
+  --sidebar-primary: var(--adm-brand);
+  --sidebar-primary-foreground: var(--adm-brand-foreground);
+  --sidebar-accent: var(--adm-surface-subtle);
+  --sidebar-accent-foreground: var(--adm-ink);
+  --sidebar-border: var(--adm-border);
+  --sidebar-ring: var(--adm-focus-ring);
+
+  background-color: var(--adm-bg);
+  color: var(--adm-ink);
+}
+
+/* Contraste WCAG 2.2 AA para textos heredados con .text-primary en modo oscuro admin */
+.admin-shell[data-admin-theme="dark"] .text-primary {
+  color: var(--adm-brand-text);
+}
+
+/* ==========================================================================
+   Utilidades de foco, scroll, tipografía y animaciones aisladas a .admin-shell
+   ========================================================================== */
+
+.admin-shell {
+  scroll-padding-top: 64px;
+  scroll-padding-bottom: 72px;
+}
+
+.admin-shell ::selection {
+  background-color: var(--adm-brand-tint);
+  color: var(--adm-brand-tint-ink);
+}
+
+.admin-shell .adm-focus-ring:focus-visible {
+  outline: 2px solid var(--adm-focus-ring);
+  outline-offset: 2px;
+}
+
+.admin-shell .adm-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-shell .adm-mono {
+  font-family: var(--adm-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tipografía semántica aprobada (H1 24px, tabla 13-14px, headers/badges 12px, form 14px, aux 11px) */
+.admin-shell .adm-page-title {
+  font-size: 1.5rem; /* 24px */
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--adm-ink);
+}
+
+.admin-shell .adm-section-title {
+  font-size: 1rem; /* 16px */
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--adm-ink);
+}
+
+.admin-shell .adm-aux-text {
+  font-size: 0.6875rem; /* 11px — exclusivamente información auxiliar */
+  line-height: 1.35;
+  color: var(--adm-ink-muted);
+}
+
+/* Scrollbar sutil y nativo al tema administrativo */
+.admin-shell .adm-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: var(--adm-border) transparent;
+}
+
+.admin-shell .adm-scrollbar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.admin-shell .adm-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-shell .adm-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--adm-border);
+  border-radius: 9999px;
+}
+
+.admin-shell .adm-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--adm-border-control);
+}
+
+/* Keyframes sutiles para Drawer, Dialog, Popover y Toast */
+@keyframes adm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes adm-drawer-in {
+  from {
+    opacity: 0.6;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes adm-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes adm-popover-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.admin-shell .adm-animate-fade {
+  animation: adm-fade-in var(--adm-duration-fast) var(--adm-ease-standard);
+}
+
+.admin-shell .adm-animate-drawer {
+  animation: adm-drawer-in var(--adm-duration-drawer) var(--adm-ease-enter);
+}
+
+.admin-shell .adm-animate-dialog {
+  animation: adm-dialog-in var(--adm-duration-normal) var(--adm-ease-enter);
+}
+
+.admin-shell .adm-animate-popover {
+  animation: adm-popover-in var(--adm-duration-fast) var(--adm-ease-enter);
+}
+
+/* Respeto estricto a prefers-reduced-motion (WCAG 2.2 SC 2.3.3) */
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell *,
+  .admin-shell *::before,
+  .admin-shell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Protección estricta de impresión (vouchers / recibos) */
+@media print {
+  .admin-shell {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+  }
+}
