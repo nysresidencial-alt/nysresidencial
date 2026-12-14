@@ -61,12 +61,21 @@ export function VoucherCard({
   const isCash = !isNoneOrNA && (voucher.cashAmount > 0 || voucher.paymentMethod === 'Efectivo')
   const isDoc = !isNoneOrNA && voucher.paymentMethod === 'Documento'
 
-  const formattedAmount = Math.round(voucher.totalMonth || voucher.totalRent || 0).toLocaleString('es-CL')
+  const totalMonthAmount = Math.round(voucher.totalMonth || voucher.totalRent || 0)
+  const monthlyRentAmount = Math.round(voucher.totalRent || voucher.baseRent || 0)
+  const prevBalanceVal = Math.round(voucher.previousBalance || 0)
+  const prevBalanceLabel = (voucher.previousBalanceLabel || (prevBalanceVal > 0 ? 'Saldo Mes Anterior' : 'Saldo a Favor Anterior')).toUpperCase()
+  const collectedVal = Math.round(voucher.collectedAmount || 0)
+  const pendingVal = Math.round(voucher.pendingBalance || 0)
+
+  const formattedAmount = totalMonthAmount.toLocaleString('es-CL')
+  const formattedMonthlyRent = monthlyRentAmount.toLocaleString('es-CL')
 
   // Determinar fecha activa (customDate seleccionada en modal o paymentDate registrada)
   const activeDate = customDate || voucher.paymentDate
   const hasPaymentDate = Boolean(activeDate && activeDate.trim() !== '' && activeDate !== '-')
-  const isPaid = hasPaymentDate
+  const isPartialPayment = hasPaymentDate && collectedVal > 0 && pendingVal > 0
+  const isPaid = hasPaymentDate && pendingVal <= 0
   const headerDateStr = formatVoucherHeaderDate(activeDate, month, year)
 
   return (
@@ -454,8 +463,28 @@ export function VoucherCard({
         {/* Montos */}
         <div style={{ textAlign: 'right' }}>
           <div style={{ color: '#52525b', fontSize: '11px', fontWeight: 700, marginBottom: '4px' }}>
-            VALOR $: <span style={{ color: '#09090b', fontWeight: 800 }}>${formattedAmount}</span>
+            {prevBalanceVal !== 0 ? 'ARRIENDO DEL MES: ' : 'VALOR $: '}
+            <span style={{ color: '#09090b', fontWeight: 800 }}>
+              ${prevBalanceVal !== 0 ? formattedMonthlyRent : formattedAmount}
+            </span>
           </div>
+          {prevBalanceVal !== 0 && (
+            <div
+              style={{
+                color: prevBalanceVal > 0 ? '#b45309' : '#1d4ed8',
+                fontSize: '11px',
+                fontWeight: 800,
+                marginBottom: '4px',
+              }}
+            >
+              {prevBalanceLabel}:{' '}
+              <span>
+                {prevBalanceVal > 0
+                  ? `+$${prevBalanceVal.toLocaleString('es-CL')}`
+                  : `-$${Math.abs(prevBalanceVal).toLocaleString('es-CL')}`}
+              </span>
+            </div>
+          )}
           <div
             style={{
               color: '#09090b',
@@ -465,9 +494,16 @@ export function VoucherCard({
               fontWeight: 800,
             }}
           >
-            TOTAL DE ARRIENDO:{' '}
+            {prevBalanceVal !== 0 ? 'TOTAL A PAGAR: ' : 'TOTAL DE ARRIENDO: '}
             <span style={{ color: '#09090b', fontSize: '16px', fontWeight: 900 }}>${formattedAmount}</span>
           </div>
+          {isPartialPayment && (
+            <div style={{ marginTop: '5px', fontSize: '10.5px', fontWeight: 700 }}>
+              <span style={{ color: '#047857' }}>ABONADO: ${collectedVal.toLocaleString('es-CL')}</span>
+              <span style={{ color: '#d4d4d8', margin: '0 6px' }}>|</span>
+              <span style={{ color: '#b45309' }}>PENDIENTE: ${pendingVal.toLocaleString('es-CL')}</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -502,7 +538,7 @@ export function VoucherCard({
           minHeight: '110px',
         }}
       >
-        {/* SELLO DE PAGADO */}
+        {/* SELLO DE PAGADO O ABONO PARCIAL */}
         {isPaid ? (
           <div style={{ padding: '4px', overflow: 'visible' }}>
             <div
@@ -545,6 +581,47 @@ export function VoucherCard({
                 }}
               >
                 PAGADO EL {formatVoucherDisplayDate(activeDate)}
+              </span>
+            </div>
+          </div>
+        ) : isPartialPayment ? (
+          <div style={{ padding: '4px', overflow: 'visible' }}>
+            <div
+              style={{
+                border: '3px solid #d97706',
+                backgroundColor: '#fffbeb',
+                color: '#b45309',
+                borderRadius: '10px',
+                padding: '8px 18px',
+                display: 'inline-block',
+              }}
+            >
+              <span
+                style={{
+                  color: '#b45309',
+                  fontSize: '20px',
+                  fontWeight: 900,
+                  letterSpacing: '0.08em',
+                  display: 'block',
+                  textAlign: 'center',
+                  lineHeight: '1.1',
+                  textTransform: 'uppercase',
+                }}
+              >
+                ABONO PARCIAL
+              </span>
+              <span
+                style={{
+                  color: '#92400e',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  display: 'block',
+                  textAlign: 'center',
+                  marginTop: '4px',
+                  fontFamily: 'monospace',
+                }}
+              >
+                PENDIENTE: ${pendingVal.toLocaleString('es-CL')}
               </span>
             </div>
           </div>

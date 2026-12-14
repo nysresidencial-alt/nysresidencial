@@ -40,10 +40,10 @@ export default async function VouchersAdminPage() {
   })
   const buildings = contracts.map((c) => c.building).filter(Boolean)
 
-  // 3. Obtener vouchers del año activo (2026) con su contrato y empresa (solo contratos de propietarios activos)
+  // 3. Obtener vouchers de los años activos (2026-2027) con su contrato y empresa
   const vouchers = await prisma.leaseVoucher.findMany({
     where: {
-      year: 2026,
+      year: { in: [2026, 2027] },
       contract: {
         isOwnerActive: true,
       },
@@ -148,6 +148,9 @@ export default async function VouchersAdminPage() {
     adjustmentAmount: v.adjustmentAmount,
     totalRent: v.totalRent,
     guaranteeAmount: v.guaranteeAmount,
+    previousBalance: v.previousBalance,
+    previousBalanceLabel: v.previousBalanceLabel,
+    carriedOverToVoucherId: v.carriedOverToVoucherId,
     totalMonth: v.totalMonth,
     amountInWords: v.amountInWords,
     paymentStatus: v.paymentStatus,

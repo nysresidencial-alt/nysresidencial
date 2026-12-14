@@ -16,6 +16,10 @@ export interface VoucherEmailParams {
   month: string
   year: number
   totalAmount: number
+  totalMonth?: number
+  previousBalance?: number
+  previousBalanceLabel?: string | null
+  pendingBalance?: number
   paymentDate?: string | null
   isTestMode?: boolean
   testEmailTarget?: string
@@ -182,14 +186,34 @@ export function buildVoucherEmail(params: VoucherEmailParams): {
           <span class="info-label">Fecha de Pago Acreditada:</span>
           <span class="info-val">${escapeHtml(paymentDateText)}</span>
         </div>
+        ${
+          params.previousBalance && Math.round(params.previousBalance) !== 0
+            ? `<div class="info-row">
+          <span class="info-label">${escapeHtml(params.previousBalanceLabel || (params.previousBalance > 0 ? 'Saldo mes anterior' : 'Saldo a favor anterior'))}:</span>
+          <span class="info-val" style="color:${params.previousBalance > 0 ? '#b45309' : '#1d4ed8'};">${params.previousBalance > 0 ? '+' : '-'}$${Math.abs(Math.round(params.previousBalance)).toLocaleString('es-CL')} CLP</span>
+        </div>`
+            : ''
+        }
         <div class="info-row">
           <span class="info-label">Monto Recaudado:</span>
           <span class="info-val" style="color:#059669;font-size:15px;">$${formattedAmount} CLP</span>
         </div>
+        ${
+          params.pendingBalance && Math.round(params.pendingBalance) > 0
+            ? `<div class="info-row">
+          <span class="info-label">Saldo Pendiente (se arrastrará al próximo mes):</span>
+          <span class="info-val" style="color:#b45309;">$${Math.round(params.pendingBalance).toLocaleString('es-CL')} CLP</span>
+        </div>`
+            : ''
+        }
       </div>
 
       <div style="text-align:center;margin:20px 0 12px;">
-        <span class="stamp-paid">✓ PAGO REGISTRADO Y ACREDITADO</span>
+        ${
+          params.pendingBalance && Math.round(params.pendingBalance) > 0
+            ? '<span style="display:inline-block;background:#fffbeb;border:2px solid #d97706;color:#b45309;font-weight:900;font-size:13px;letter-spacing:1px;padding:6px 14px;border-radius:8px;margin-top:8px;">ABONO PARCIAL REGISTRADO</span>'
+            : '<span class="stamp-paid">✓ PAGO REGISTRADO Y ACREDITADO</span>'
+        }
       </div>
 
       <p style="font-size:12px;color:#71717a;line-height:1.5;margin-top:18px;text-align:center;">

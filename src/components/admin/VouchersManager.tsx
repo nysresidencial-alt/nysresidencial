@@ -47,7 +47,12 @@ import { PaymentDateModal } from './PaymentDateModal'
 import { InvoiceEditModal } from './InvoiceEditModal'
 import { VoucherEmailModal } from './VoucherEmailModal'
 import { OwnerSummaryVoucherModal } from './OwnerSummaryVoucherModal'
-import { generateMonthVouchers, assignVoucherReceiptNumber, autoAssignMissingReceipts } from '@/app/admin/vouchers/actions'
+import {
+  generateMonthVouchers,
+  assignVoucherReceiptNumber,
+  autoAssignMissingReceipts,
+  syncMonthCarryOverBalances,
+} from '@/app/admin/vouchers/actions'
 
 interface VouchersManagerProps {
   initialVouchers: VoucherDetail[]
@@ -178,15 +183,40 @@ export function VouchersManager({
     return dateStr
   }
 
-  function handlePaymentDateSaved(updated: VoucherDetail) {
-    setVouchers((prev) => prev.map((v) => (v.id === updated.id ? updated : v)))
-    setPaymentDateVoucher(null)
-    setMessage({
-      text: updated.paymentDate
-        ? `Pago de $${Math.round(updated.collectedAmount || updated.totalMonth).toLocaleString('es-CL')} registrado exitosamente para ${updated.contract.tenantName} (${formatDisplayDate(updated.paymentDate)}). Estado: PAGADO.`
-        : `Pago anulado para ${updated.contract.tenantName}. Arriendo marcado nuevamente como PENDIENTE.`,
-      type: 'success',
+  function handlePaymentDateSaved(updated: VoucherDetail, cascadedVouchers?: VoucherDetail[]) {
+    setVouchers((prev) => {
+      const cascadedMap = new Map((cascadedVouchers || []).map((cv) => [cv.id, cv]))
+      return prev.map((v) => {
+        if (v.id === updated.id) return updated
+        const downstream = cascadedMap.get(v.id)
+        if (downstream) {
+          return {
+            ...v,
+            previousBalance: downstream.previousBalance,
+            previousBalanceLabel: downstream.previousBalanceLabel,
+            totalMonth: downstream.totalMonth,
+            pendingBalance: downstream.pendingBalance,
+            paymentStatus: downstream.paymentStatus,
+            amountInWords: downstream.amountInWords,
+          }
+        }
+        return v
+      })
     })
+    setPaymentDateVoucher(null)
+    const pendingVal = Math.round(updated.pendingBalance || 0)
+    const cascadeNote =
+      cascadedVouchers && cascadedVouchers.length > 0
+        ? ` · Saldo actualizado automáticamente en ${cascadedVouchers.map((cv) => cv.month).join(', ')}.`
+        : ''
+    const statusMsg = !updated.paymentDate
+      ? `Pago anulado para ${updated.contract.tenantName}. Estado: PENDIENTE ($${Math.round(updated.totalMonth).toLocaleString('es-CL')}).`
+      : pendingVal > 0
+        ? `Abono de $${Math.round(updated.collectedAmount).toLocaleString('es-CL')} registrado para ${updated.contract.tenantName}. Saldo PENDIENTE: $${pendingVal.toLocaleString('es-CL')}.${cascadeNote}`
+        : pendingVal < 0
+          ? `Pago de $${Math.round(updated.collectedAmount).toLocaleString('es-CL')} registrado para ${updated.contract.tenantName}. SALDO A FAVOR: $${Math.abs(pendingVal).toLocaleString('es-CL')}.${cascadeNote}`
+          : `Pago de $${Math.round(updated.collectedAmount || updated.totalMonth).toLocaleString('es-CL')} registrado para ${updated.contract.tenantName}. Estado: PAGADO ($0).${cascadeNote}`
+    setMessage({ text: statusMsg, type: 'success' })
   }
 
   function handleInvoiceSaved(voucherId: string, newInvoiceNumber: string | null) {
@@ -501,11 +531,54 @@ export function VouchersManager({
     if (res.error) {
       setMessage({ text: res.error, type: 'error' })
     } else {
+      const carryMsg =
+        res.carriedOverCount && res.carriedOverCount > 0
+          ? ` Se arrastraron saldos del mes anterior en ${res.carriedOverCount} arriendo(s).`
+          : ''
       setMessage({
-        text: `¡Mes de ${targetMonthName} ${filterYear} aperturado con éxito! Se crearon ${res.createdCount} propiedades activas en estado PENDIENTE (${res.skippedCount} ya existían).`,
+        text: `¡Mes de ${targetMonthName} ${filterYear} aperturado con éxito! Se crearon ${res.createdCount} arriendos (${res.skippedCount} ya existían).${carryMsg}`,
         type: 'success',
       })
       window.location.reload()
+    }
+  }
+
+  // Sincronizar saldos pendientes / a favor del mes anterior sobre los vouchers ya creados del mes seleccionado
+  async function handleSyncCarryOverBalances() {
+    const targetMonth = selectedMonths.length === 1 ? selectedMonths[0] : null
+    if (!targetMonth) {
+      setMessage({
+        text: 'Selecciona un único mes en el filtro para sincronizar sus saldos arrastrados del mes anterior.',
+        type: 'error',
+      })
+      return
+    }
+    if (
+      !confirm(
+        `¿Sincronizar los saldos pendientes y a favor del mes anterior sobre los vouchers de ${targetMonth} ${filterYear}?`
+      )
+    ) {
+      return
+    }
+
+    setIsGenerating(true)
+    setMessage(null)
+    const res = await syncMonthCarryOverBalances(targetMonth, filterYear)
+    setIsGenerating(false)
+
+    if (res.error) {
+      setMessage({ text: res.error, type: 'error' })
+    } else {
+      setMessage({
+        text:
+          res.updatedCount && res.updatedCount > 0
+            ? `Saldos sincronizados desde ${res.prevMonth} ${res.prevYear}: se actualizaron ${res.updatedCount} voucher(s) de ${targetMonth} ${filterYear}.`
+            : `Todos los saldos de ${targetMonth} ${filterYear} ya estaban al día respecto a ${res.prevMonth} ${res.prevYear}.`,
+        type: 'success',
+      })
+      if (res.updatedCount && res.updatedCount > 0) {
+        window.location.reload()
+      }
     }
   }
 
@@ -552,12 +625,22 @@ export function VouchersManager({
       )
     }
 
-    // 2. Pagado (siempre tiene prioridad si hay pago)
+    // 2. Pagado (siempre tiene prioridad si está saldado)
     if (s.includes('manual') || s.includes('pagado') || s.includes('pag')) {
       return (
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shadow-2xs">
           <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
           <span>{s.includes('manual') ? 'PAGADO MANUAL' : 'PAGADO'}</span>
+        </span>
+      )
+    }
+
+    // 2b. Saldo a Favor (pagó de más -> se descuenta el mes siguiente)
+    if (s.includes('favor')) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shadow-2xs">
+          <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+          <span>SALDO A FAVOR</span>
         </span>
       )
     }
@@ -719,6 +802,17 @@ export function VouchersManager({
                 >
                   <Tag className="w-3.5 h-3.5 text-primary" />
                   <span>Asignar recibos faltantes</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSyncCarryOverBalances()
+                    setIsActionsOpen(false)
+                  }}
+                  className="w-full text-left px-3 py-2 text-xs font-semibold rounded-lg hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Sincronizar saldos mes anterior</span>
                 </button>
                 <button
                   type="button"
@@ -1658,14 +1752,28 @@ export function VouchersManager({
                             </div>
                           </td>
 
-                          {/* Valor Arriendo (Monto esperado) */}
+                          {/* Valor Arriendo (Monto esperado + desglose saldo arrastrado) */}
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="font-black text-foreground text-xs">
+                            <div className="font-black text-foreground text-xs tabular-nums">
                               ${rentAmount.toLocaleString('es-CL')}
                             </div>
-                            {isPaid && v.collectedAmount > 0 && v.collectedAmount !== rentAmount && (
-                              <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                                Pagado: ${Math.round(v.collectedAmount).toLocaleString('es-CL')}
+                            {Boolean(v.previousBalance && v.previousBalance !== 0) && (
+                              <div
+                                className={`text-[10px] font-bold mt-0.5 tabular-nums ${
+                                  (v.previousBalance || 0) > 0
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-blue-600 dark:text-blue-400'
+                                }`}
+                              >
+                                {v.previousBalanceLabel || 'Saldo ant.'}:{' '}
+                                {(v.previousBalance || 0) > 0
+                                  ? `+$${Math.round(v.previousBalance || 0).toLocaleString('es-CL')}`
+                                  : `-$${Math.abs(Math.round(v.previousBalance || 0)).toLocaleString('es-CL')}`}
+                              </div>
+                            )}
+                            {v.collectedAmount > 0 && v.collectedAmount !== rentAmount && (
+                              <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
+                                Abonado: ${Math.round(v.collectedAmount).toLocaleString('es-CL')}
                               </div>
                             )}
                           </td>
@@ -1751,9 +1859,28 @@ export function VouchersManager({
                             )}
                           </td>
 
-                          {/* Estado Pill */}
+                          {/* Estado Pill + Saldo exacto ($0 si pagado, $saldo si pendiente o a favor) */}
                           <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                            {renderPaymentBadge(v.paymentStatus, c.status)}
+                            <div className="inline-flex flex-col items-center gap-0.5">
+                              {renderPaymentBadge(v.paymentStatus, c.status)}
+                              {!isVacantOrSold && (
+                                <span
+                                  className={`text-[11px] font-black font-mono tabular-nums ${
+                                    Math.round(v.pendingBalance || 0) > 0
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : Math.round(v.pendingBalance || 0) < 0
+                                        ? 'text-blue-700 dark:text-blue-300'
+                                        : 'text-emerald-700 dark:text-emerald-400'
+                                  }`}
+                                >
+                                  {Math.round(v.pendingBalance || 0) > 0
+                                    ? `$${Math.round(v.pendingBalance).toLocaleString('es-CL')}`
+                                    : Math.round(v.pendingBalance || 0) < 0
+                                      ? `-$${Math.abs(Math.round(v.pendingBalance)).toLocaleString('es-CL')}`
+                                      : '$0'}
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           {/* Acciones */}

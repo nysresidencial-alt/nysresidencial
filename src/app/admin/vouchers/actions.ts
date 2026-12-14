@@ -4,6 +4,14 @@ import { revalidatePath } from 'next/cache'
 import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { numberToWordsCLP } from '@/lib/number-to-words'
+import {
+  buildPreviousBalanceLabel,
+  computeVoucherBalanceState,
+  getNextMonthPeriod,
+  getPreviousMonthPeriod,
+  isNonCarryableStatus,
+  normalizeMonthUpper,
+} from '@/lib/voucher-balances'
 
 async function checkAuth(action: 'view' | 'create' | 'edit' | 'delete') {
   const session = await requireAdminAuth('vouchers', action)
@@ -54,14 +62,27 @@ export async function updateVoucher(
   const adjustmentAmount = data.adjustmentAmount !== undefined ? Number(data.adjustmentAmount) : existing.adjustmentAmount
   const totalRent = data.totalRent !== undefined ? Number(data.totalRent) : (baseRent + adjustmentAmount)
   const guarantee = data.guaranteeAmount !== undefined ? Number(data.guaranteeAmount) : (existing.guaranteeAmount || 0)
-  const totalMonth = totalRent + guarantee
+  const previousBalance = Math.round(existing.previousBalance || 0)
 
   const isNA = Boolean(data.paymentMethod && (data.paymentMethod === 'No Aplica' || data.paymentMethod.toLowerCase().includes('no aplica')))
   const transfer = isNA ? 0 : (data.transferAmount !== undefined ? Number(data.transferAmount) : existing.transferAmount)
   const cash = isNA ? 0 : (data.cashAmount !== undefined ? Number(data.cashAmount) : existing.cashAmount)
   const deposit = isNA ? 0 : (data.depositAmount !== undefined ? Number(data.depositAmount) : existing.depositAmount)
   const collected = data.collectedAmount !== undefined ? Number(data.collectedAmount) : (isNA ? (existing.collectedAmount || 0) : (transfer + cash + deposit))
-  const pending = data.pendingBalance !== undefined ? Number(data.pendingBalance) : (totalMonth - collected)
+
+  const balanceState = computeVoucherBalanceState({
+    totalRent,
+    guaranteeAmount: guarantee,
+    previousBalance,
+    collectedAmount: collected,
+    nonCollectibleStatus: data.paymentStatus && isNonCarryableStatus(data.paymentStatus) ? data.paymentStatus : null,
+  })
+  const totalMonth = balanceState.totalMonth
+  const pending = data.pendingBalance !== undefined ? Number(data.pendingBalance) : balanceState.pendingBalance
+  const resolvedPaymentStatus =
+    data.paymentStatus && isNonCarryableStatus(data.paymentStatus)
+      ? data.paymentStatus
+      : balanceState.paymentStatus
 
   const amountInWords = numberToWordsCLP(totalMonth)
 
@@ -78,7 +99,7 @@ export async function updateVoucher(
         guaranteeAmount: guarantee > 0 ? guarantee : null,
         totalMonth,
         amountInWords,
-        paymentStatus: data.paymentStatus || (pending === 0 && collected > 0 ? 'Pagado' : 'Pendiente'),
+        paymentStatus: resolvedPaymentStatus,
         paymentDate: data.paymentDate !== undefined ? data.paymentDate : existing.paymentDate,
         transferAmount: transfer,
         cashAmount: cash,
@@ -92,20 +113,102 @@ export async function updateVoucher(
       },
       include: {
         contract: {
-          include: { company: true },
+          include: { company: true, managementCompany: true },
         },
         company: true,
       },
     })
 
+    const cascaded = await syncCarryOverChain(updated.id)
+
     revalidatePath('/admin/vouchers')
     revalidatePath('/admin/dashboard')
     revalidatePath('/admin/arriendos')
-    return { success: true, voucher: updated }
+    return { success: true, voucher: updated, cascadedVouchers: cascaded }
   } catch (e: any) {
     console.error('Error updating voucher:', e)
     return { error: e.message || 'Error al actualizar el voucher' }
   }
+}
+
+/**
+ * Propaga en cascada el saldo pendiente o a favor hacia los meses siguientes ya generados
+ * para el mismo contrato, manteniendo sincronizados previousBalance, totalMonth y estado.
+ */
+async function syncCarryOverChain(startVoucherId: string) {
+  const updatedDownstream: any[] = []
+  let current = await prisma.leaseVoucher.findUnique({
+    where: { id: startVoucherId },
+  })
+
+  for (let depth = 0; depth < 12 && current; depth++) {
+    const nextPeriod = getNextMonthPeriod(current.month, current.year)
+    if (!nextPeriod) break
+
+    const nextVoucher = await prisma.leaseVoucher.findFirst({
+      where: {
+        contractId: current.contractId,
+        month: nextPeriod.month,
+        year: nextPeriod.year,
+      },
+    })
+
+    if (!nextVoucher) {
+      if (current.carriedOverToVoucherId) {
+        await prisma.leaseVoucher.update({
+          where: { id: current.id },
+          data: { carriedOverToVoucherId: null },
+        })
+      }
+      break
+    }
+
+    if (isNonCarryableStatus(nextVoucher.paymentStatus)) {
+      break
+    }
+
+    const carryBalance = isNonCarryableStatus(current.paymentStatus)
+      ? 0
+      : Math.round(current.pendingBalance || 0)
+    const carryLabel = buildPreviousBalanceLabel(current.month, carryBalance)
+
+    const nextState = computeVoucherBalanceState({
+      totalRent: nextVoucher.totalRent,
+      guaranteeAmount: nextVoucher.guaranteeAmount,
+      previousBalance: carryBalance,
+      collectedAmount: nextVoucher.collectedAmount,
+    })
+
+    const updatedNext = await prisma.leaseVoucher.update({
+      where: { id: nextVoucher.id },
+      data: {
+        previousBalance: carryBalance,
+        previousBalanceLabel: carryLabel,
+        totalMonth: nextState.totalMonth,
+        amountInWords: numberToWordsCLP(nextState.totalMonth),
+        pendingBalance: nextState.pendingBalance,
+        paymentStatus: nextState.paymentStatus,
+      },
+      include: {
+        contract: {
+          include: { company: true, managementCompany: true },
+        },
+        company: true,
+      },
+    })
+
+    await prisma.leaseVoucher.update({
+      where: { id: current.id },
+      data: {
+        carriedOverToVoucherId: carryBalance !== 0 ? updatedNext.id : null,
+      },
+    })
+
+    updatedDownstream.push(updatedNext)
+    current = updatedNext
+  }
+
+  return updatedDownstream
 }
 
 /**
@@ -370,6 +473,30 @@ export async function generateMonthVouchers(month: string, year: number) {
 
     let createdCount = 0
     let skippedCount = 0
+    let carriedOverCount = 0
+
+    // Período inmediatamente anterior para arrastrar saldos pendientes o a favor
+    const prevPeriod = getPreviousMonthPeriod(upperMonth, year)
+    const prevVoucherByContract = new Map<string, { id: string; month: string; pendingBalance: number; paymentStatus: string }>()
+
+    if (prevPeriod) {
+      const prevVouchers = await prisma.leaseVoucher.findMany({
+        where: {
+          month: prevPeriod.month,
+          year: prevPeriod.year,
+        },
+        select: {
+          id: true,
+          contractId: true,
+          month: true,
+          pendingBalance: true,
+          paymentStatus: true,
+        },
+      })
+      for (const pv of prevVouchers) {
+        prevVoucherByContract.set(pv.contractId, pv)
+      }
+    }
 
     // Mapa en memoria para correlativos consecutivos por empresa durante la generación masiva
     const companyRunningNumMap = new Map<string, number>()
@@ -402,9 +529,27 @@ export async function generateMonthVouchers(month: string, year: number) {
       const rentAmount = Math.round(
         contract.totalRent || (contract.baseRent + (contract.adjustmentAmount || 0)) || contract.baseRent || 0
       )
-      const amountInWords = numberToWordsCLP(rentAmount)
 
-      await prisma.leaseVoucher.create({
+      // Resolver arrastre de saldo del mes anterior (+ deuda / - saldo a favor)
+      const prevVoucher = prevVoucherByContract.get(contract.id)
+      const prevBalance =
+        prevVoucher && !isNonCarryableStatus(prevVoucher.paymentStatus)
+          ? Math.round(prevVoucher.pendingBalance || 0)
+          : 0
+      const prevBalanceLabel =
+        prevVoucher && prevBalance !== 0
+          ? buildPreviousBalanceLabel(prevVoucher.month, prevBalance)
+          : null
+
+      const initialState = computeVoucherBalanceState({
+        totalRent: rentAmount,
+        previousBalance: prevBalance,
+        collectedAmount: 0,
+      })
+
+      const amountInWords = numberToWordsCLP(initialState.totalMonth)
+
+      const createdVoucher = await prisma.leaseVoucher.create({
         data: {
           contractId: contract.id,
           companyId: contract.companyId,
@@ -415,10 +560,12 @@ export async function generateMonthVouchers(month: string, year: number) {
           adjustmentPercent: contract.adjustmentPercentage || 0,
           adjustmentAmount: Math.round(contract.adjustmentAmount || 0),
           totalRent: rentAmount,
-          totalMonth: rentAmount,
+          previousBalance: prevBalance,
+          previousBalanceLabel: prevBalanceLabel,
+          totalMonth: initialState.totalMonth,
           amountInWords,
-          paymentStatus: 'Pendiente',
-          pendingBalance: rentAmount,
+          paymentStatus: initialState.paymentStatus,
+          pendingBalance: initialState.pendingBalance,
           collectedAmount: 0,
           paymentDate: null,
           invoiceNumber: null,
@@ -426,14 +573,112 @@ export async function generateMonthVouchers(month: string, year: number) {
           bank: 'SANTANDER',
         },
       })
+
+      if (prevVoucher && prevBalance !== 0) {
+        await prisma.leaseVoucher.update({
+          where: { id: prevVoucher.id },
+          data: { carriedOverToVoucherId: createdVoucher.id },
+        })
+        carriedOverCount++
+      }
+
       createdCount++
     }
 
     revalidatePath('/admin/vouchers')
-    return { success: true, createdCount, skippedCount }
+    return { success: true, createdCount, skippedCount, carriedOverCount }
   } catch (e: any) {
     console.error('Error batch generating vouchers:', e)
     return { error: e.message || 'Error al generar los vouchers del mes' }
+  }
+}
+
+/**
+ * Sincroniza manualmente los saldos pendientes o a favor del mes anterior
+ * sobre los vouchers ya existentes del mes indicado.
+ */
+export async function syncMonthCarryOverBalances(month: string, year: number) {
+  await checkAuth('edit')
+
+  const upperMonth = normalizeMonthUpper(month)
+  const prevPeriod = getPreviousMonthPeriod(upperMonth, year)
+  if (!prevPeriod) {
+    return { error: 'Mes no válido para sincronizar saldos' }
+  }
+
+  try {
+    const [prevVouchers, targetVouchers] = await Promise.all([
+      prisma.leaseVoucher.findMany({
+        where: { month: prevPeriod.month, year: prevPeriod.year },
+      }),
+      prisma.leaseVoucher.findMany({
+        where: { month: upperMonth, year },
+      }),
+    ])
+
+    const prevMap = new Map(prevVouchers.map((v) => [v.contractId, v]))
+    let updatedCount = 0
+
+    for (const target of targetVouchers) {
+      if (isNonCarryableStatus(target.paymentStatus)) continue
+      const prev = prevMap.get(target.contractId)
+      const carryBalance =
+        prev && !isNonCarryableStatus(prev.paymentStatus)
+          ? Math.round(prev.pendingBalance || 0)
+          : 0
+      const carryLabel =
+        prev && carryBalance !== 0
+          ? buildPreviousBalanceLabel(prev.month, carryBalance)
+          : null
+
+      const nextState = computeVoucherBalanceState({
+        totalRent: target.totalRent,
+        guaranteeAmount: target.guaranteeAmount,
+        previousBalance: carryBalance,
+        collectedAmount: target.collectedAmount,
+      })
+
+      const changed =
+        Math.round(target.previousBalance || 0) !== carryBalance ||
+        target.previousBalanceLabel !== carryLabel ||
+        Math.round(target.totalMonth || 0) !== nextState.totalMonth ||
+        Math.round(target.pendingBalance || 0) !== nextState.pendingBalance ||
+        target.paymentStatus !== nextState.paymentStatus
+
+      if (changed) {
+        await prisma.leaseVoucher.update({
+          where: { id: target.id },
+          data: {
+            previousBalance: carryBalance,
+            previousBalanceLabel: carryLabel,
+            totalMonth: nextState.totalMonth,
+            amountInWords: numberToWordsCLP(nextState.totalMonth),
+            pendingBalance: nextState.pendingBalance,
+            paymentStatus: nextState.paymentStatus,
+          },
+        })
+        if (prev) {
+          await prisma.leaseVoucher.update({
+            where: { id: prev.id },
+            data: { carriedOverToVoucherId: carryBalance !== 0 ? target.id : null },
+          })
+        }
+        await syncCarryOverChain(target.id)
+        updatedCount++
+      }
+    }
+
+    revalidatePath('/admin/vouchers')
+    revalidatePath('/admin/dashboard')
+    return {
+      success: true,
+      updatedCount,
+      prevMonth: prevPeriod.month,
+      prevYear: prevPeriod.year,
+    }
+  } catch (e: any) {
+    console.error('Error syncing month carry-over balances:', e)
+    return { error: e.message || 'Error al sincronizar saldos del mes anterior' }
   }
 }
 
@@ -470,19 +715,19 @@ export async function registerVoucherPayment(
   }
 
   const hasPaymentDate = Boolean(data.paymentDate && data.paymentDate.trim() !== '')
-  const total = existing.totalMonth || existing.totalRent || existing.baseRent
-  let collected = Number(data.collectedAmount) || 0
-  if (collected === 0 && hasPaymentDate) {
-    collected = total
-  }
-  const pending = Math.max(0, total - collected)
-  const isPaid = hasPaymentDate && (collected > 0 || total === 0)
+  const rawCollected = hasPaymentDate ? Math.max(0, Math.round(Number(data.collectedAmount) || 0)) : 0
+  const state = computeVoucherBalanceState({
+    totalRent: existing.totalRent || existing.baseRent,
+    guaranteeAmount: existing.guaranteeAmount,
+    previousBalance: existing.previousBalance,
+    collectedAmount: rawCollected,
+  })
 
   const paymentMethod = data.paymentMethod || 'Transferencia'
   const isNA = paymentMethod === 'No Aplica' || paymentMethod.toLowerCase().includes('no aplica')
-  const transfer = isNA ? 0 : paymentMethod === 'Transferencia' ? collected : 0
-  const cash = isNA ? 0 : paymentMethod === 'Efectivo' ? collected : 0
-  const deposit = isNA ? 0 : paymentMethod === 'Documento' ? collected : 0
+  const transfer = isNA ? 0 : paymentMethod === 'Transferencia' ? rawCollected : 0
+  const cash = isNA ? 0 : paymentMethod === 'Efectivo' ? rawCollected : 0
+  const deposit = isNA ? 0 : paymentMethod === 'Documento' ? rawCollected : 0
 
   // Si aún no tiene número de recibo, asignar automáticamente el correlativo para su empresa
   let receiptNumberToSet = existing.receiptNumber
@@ -497,9 +742,11 @@ export async function registerVoucherPayment(
       data: {
         receiptNumber: receiptNumberToSet,
         paymentDate: hasPaymentDate ? data.paymentDate : null,
-        paymentStatus: isPaid ? 'Pagado' : collected > 0 ? 'Parcial' : 'Pendiente',
-        collectedAmount: hasPaymentDate ? collected : 0,
-        pendingBalance: hasPaymentDate ? pending : total,
+        paymentStatus: state.paymentStatus,
+        totalMonth: state.totalMonth,
+        amountInWords: numberToWordsCLP(state.totalMonth),
+        collectedAmount: rawCollected,
+        pendingBalance: state.pendingBalance,
         transferAmount: hasPaymentDate ? transfer : 0,
         cashAmount: hasPaymentDate ? cash : 0,
         depositAmount: hasPaymentDate ? deposit : 0,
@@ -510,16 +757,19 @@ export async function registerVoucherPayment(
       },
       include: {
         contract: {
-          include: { company: true },
+          include: { company: true, managementCompany: true },
         },
         company: true,
       },
     })
 
+    // Propagar automáticamente cualquier saldo pendiente o a favor al mes siguiente si ya existe
+    const cascaded = await syncCarryOverChain(updated.id)
+
     revalidatePath('/admin/vouchers')
     revalidatePath('/admin/dashboard')
     revalidatePath('/admin/arriendos')
-    return { success: true, voucher: updated }
+    return { success: true, voucher: updated, cascadedVouchers: cascaded }
   } catch (e: any) {
     console.error('Error registering voucher payment:', e)
     return { error: e.message || 'Error al registrar el pago' }

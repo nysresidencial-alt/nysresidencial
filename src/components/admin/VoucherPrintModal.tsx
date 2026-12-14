@@ -19,6 +19,9 @@ export interface VoucherDetail {
   adjustmentAmount: number
   totalRent: number
   guaranteeAmount?: number | null
+  previousBalance?: number
+  previousBalanceLabel?: string | null
+  carriedOverToVoucherId?: string | null
   totalMonth: number
   amountInWords: string | null
   paymentStatus: string

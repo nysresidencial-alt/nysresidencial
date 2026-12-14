@@ -29,7 +29,7 @@ import { generateVoucherPdfBase64 } from '@/lib/voucher-pdf'
 interface PaymentDateModalProps {
   voucher: VoucherDetail
   onClose: () => void
-  onSaved: (updatedVoucher: VoucherDetail) => void
+  onSaved: (updatedVoucher: VoucherDetail, cascadedVouchers?: VoucherDetail[]) => void
 }
 
 const MONTH_NAMES_TITLE: Record<string, string> = {
@@ -280,17 +280,17 @@ export function PaymentDateModal({ voucher, onClose, onSaved }: PaymentDateModal
           company: (res.voucher as any).company || voucher.company,
           receiptNumber: res.voucher.receiptNumber || voucher.receiptNumber,
           paymentDate: isoDate,
-          paymentStatus: 'Pagado',
-          collectedAmount: numCollected,
+          paymentStatus: res.voucher.paymentStatus,
+          collectedAmount: res.voucher.collectedAmount,
           transferAmount: isNA ? 0 : paymentMethod === 'Transferencia' ? numCollected : 0,
           cashAmount: isNA ? 0 : paymentMethod === 'Efectivo' ? numCollected : 0,
           depositAmount: isNA ? 0 : paymentMethod === 'Documento' ? numCollected : 0,
-          pendingBalance: Math.max(0, expectedRent - numCollected),
+          pendingBalance: res.voucher.pendingBalance,
           invoiceNumber: invoiceNumber.trim() || null,
           bank,
           paymentMethod,
           comment: comment.trim() || null,
-          totalMonth: expectedRent,
+          totalMonth: res.voucher.totalMonth,
           amountInWords: res.voucher.amountInWords || voucher.amountInWords,
         }
 
@@ -314,6 +314,10 @@ export function PaymentDateModal({ voucher, onClose, onSaved }: PaymentDateModal
                 month: voucher.month,
                 year: voucher.year,
                 totalAmount: numCollected,
+                totalMonth: updatedVoucher.totalMonth,
+                pendingBalance: updatedVoucher.pendingBalance,
+                previousBalance: updatedVoucher.previousBalance || 0,
+                previousBalanceLabel: updatedVoucher.previousBalanceLabel || null,
                 paymentDate: dateInput,
               }),
             })
@@ -324,7 +328,10 @@ export function PaymentDateModal({ voucher, onClose, onSaved }: PaymentDateModal
           }
         }
 
-        onSaved(updatedVoucher)
+        const cascadedList = Array.isArray((res as any).cascadedVouchers)
+          ? ((res as any).cascadedVouchers as VoucherDetail[])
+          : undefined
+        onSaved(updatedVoucher, cascadedList)
       }
     } catch (err: any) {
       setError(err?.message || 'Error al registrar el pago')
@@ -358,13 +365,19 @@ export function PaymentDateModal({ voucher, onClose, onSaved }: PaymentDateModal
         return
       }
 
-      onSaved({
-        ...voucher,
-        paymentDate: null,
-        paymentStatus: 'Pendiente',
-        collectedAmount: 0,
-        pendingBalance: voucher.totalMonth,
-      })
+      const cascadedList = Array.isArray((res as any).cascadedVouchers)
+        ? ((res as any).cascadedVouchers as VoucherDetail[])
+        : undefined
+      onSaved(
+        {
+          ...voucher,
+          paymentDate: null,
+          paymentStatus: res.voucher?.paymentStatus || 'Pendiente',
+          collectedAmount: 0,
+          pendingBalance: res.voucher?.pendingBalance ?? voucher.totalMonth,
+        },
+        cascadedList
+      )
     } catch (err: any) {
       setError(err?.message || 'Error al anular el pago')
       setIsSubmitting(false)
@@ -778,6 +791,47 @@ export function PaymentDateModal({ voucher, onClose, onSaved }: PaymentDateModal
                     <span className="italic text-muted-foreground">Sin ingresar</span>
                   )}
                 </div>
+
+                {/* Desglose de saldo arrastrado y cálculo en vivo del saldo resultante */}
+                {Boolean(voucher.previousBalance && voucher.previousBalance !== 0) && (
+                  <div
+                    className={`p-2 rounded-xl border text-[11px] font-semibold flex items-center justify-between ${
+                      (voucher.previousBalance || 0) > 0
+                        ? 'bg-amber-500/10 border-amber-500/25 text-amber-700 dark:text-amber-300'
+                        : 'bg-blue-500/10 border-blue-500/25 text-blue-700 dark:text-blue-300'
+                    }`}
+                  >
+                    <span>{voucher.previousBalanceLabel || 'Saldo mes anterior'}:</span>
+                    <strong className="font-mono">
+                      {(voucher.previousBalance || 0) > 0
+                        ? `+$${Math.round(voucher.previousBalance || 0).toLocaleString('es-CL')}`
+                        : `-$${Math.abs(Math.round(voucher.previousBalance || 0)).toLocaleString('es-CL')}`}
+                    </strong>
+                  </div>
+                )}
+
+                {collectedAmount !== '' && !isNaN(Number(collectedAmount)) && Number(collectedAmount) > 0 && (() => {
+                  const diff = Math.round(expectedRent - Number(collectedAmount))
+                  if (diff > 0) {
+                    return (
+                      <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-700 dark:text-amber-300 font-semibold">
+                        Quedará <strong>PENDIENTE ${diff.toLocaleString('es-CL')}</strong> (se arrastrará automáticamente al mes siguiente).
+                      </div>
+                    )
+                  }
+                  if (diff < 0) {
+                    return (
+                      <div className="p-2 rounded-xl bg-blue-500/10 border border-blue-500/25 text-[11px] text-blue-700 dark:text-blue-300 font-semibold">
+                        Quedará <strong>SALDO A FAVOR ${Math.abs(diff).toLocaleString('es-CL')}</strong> (se descontará automáticamente en el mes siguiente).
+                      </div>
+                    )
+                  }
+                  return (
+                    <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+                      Pago exacto: quedará <strong>PAGADO ($0 pendiente)</strong>.
+                    </div>
+                  )
+                })()}
               </div>
             </div>
 

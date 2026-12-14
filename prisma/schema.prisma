@@ -268,15 +268,18 @@ model LeaseVoucher {
   invoiceNumber     String?        // N° de Factura si aplica
   
   // Valores financieros del mes
-  baseRent          Float          @default(0)
-  adjustmentPercent Float          @default(0)
-  adjustmentAmount  Float          @default(0)
-  totalRent         Float          @default(0) // Monto final arriendo del mes
-  guaranteeAmount   Float?         // Monto garantía si se cobra este mes
-  expensesCharge    Float?         // Gastos Comunes Cargo
-  expensesPayment   Float?         // Gastos Comunes Abono
-  previousRent      Float?         // Arriendo anterior
-  totalMonth        Float          @default(0) // Total liquidado (arriendo + garantía + extras)
+  baseRent              Float          @default(0)
+  adjustmentPercent     Float          @default(0)
+  adjustmentAmount      Float          @default(0)
+  totalRent             Float          @default(0) // Monto final arriendo del mes
+  guaranteeAmount       Float?         // Monto garantía si se cobra este mes
+  expensesCharge        Float?         // Gastos Comunes Cargo
+  expensesPayment       Float?         // Gastos Comunes Abono
+  previousRent          Float?         // Arriendo anterior
+  previousBalance       Float          @default(0) // Saldo arrastrado del mes anterior (+ deuda, - saldo a favor)
+  previousBalanceLabel  String?        // Etiqueta ej: "Saldo Noviembre" o "Saldo a Favor Noviembre"
+  carriedOverToVoucherId String?       // ID del voucher del mes siguiente al que se trasladó el saldo
+  totalMonth            Float          @default(0) // Total liquidado (arriendo + garantía + saldo anterior)
   amountInWords     String?        // "DOSCIENTOS NOVENTA Y TRES MIL QUINIENTOS PESOS"
   
   // Estado de recaudación y pagos

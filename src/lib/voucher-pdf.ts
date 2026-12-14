@@ -96,12 +96,20 @@ export function generateVoucherVectorPdf(voucher: VoucherDetail, customDate?: st
   const isDoc = !isNoneOrNA && methodLower.includes('doc')
 
   const totalAmount = Math.round(voucher.totalMonth || voucher.totalRent || 0)
+  const monthlyRent = Math.round(voucher.totalRent || voucher.baseRent || 0)
+  const prevBalanceVal = Math.round(voucher.previousBalance || 0)
+  const prevBalanceLabel = (voucher.previousBalanceLabel || (prevBalanceVal > 0 ? 'Saldo Mes Anterior' : 'Saldo a Favor Anterior')).toUpperCase()
+  const collectedVal = Math.round(voucher.collectedAmount || 0)
+  const pendingVal = Math.round(voucher.pendingBalance || 0)
+
   const formattedVal = totalAmount.toLocaleString('es-CL')
+  const formattedMonthly = monthlyRent.toLocaleString('es-CL')
 
   // Determinar fecha activa (customDate o paymentDate del voucher)
   const activeDate = customDate || voucher.paymentDate
   const hasPaymentDate = Boolean(activeDate && activeDate.trim() !== '' && activeDate !== '-')
-  const isPaid = hasPaymentDate
+  const isPartialPayment = hasPaymentDate && collectedVal > 0 && pendingVal > 0
+  const isPaid = hasPaymentDate && pendingVal <= 0
   const paymentDateStr = formatPdfDate(activeDate)
   const headerDateStr = formatVoucherHeaderDate(activeDate, month, year)
 
@@ -293,7 +301,8 @@ export function generateVoucherVectorPdf(voucher: VoucherDetail, customDate?: st
 
   // --- 4. FORMA DE PAGO Y TOTALES ---
   curY += 2
-  const payBoxH = 26
+  const extraLines = (prevBalanceVal !== 0 ? 1 : 0) + (isPartialPayment ? 1 : 0)
+  const payBoxH = 26 + extraLines * 5
   doc.setFillColor(248, 250, 252)
   doc.setDrawColor(228, 228, 231)
   doc.setLineWidth(0.3)
@@ -329,20 +338,62 @@ export function generateVoucherVectorPdf(voucher: VoucherDetail, customDate?: st
 
   // Totales en el lado derecho
   const totRightX = contentX + contentW - 6
+  let totY = curY + 8
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(8)
   doc.setTextColor(82, 82, 91)
-  doc.text(`VALOR $: $${formattedVal}`, totRightX, curY + 9, { align: 'right' })
+  doc.text(
+    prevBalanceVal !== 0 ? `ARRIENDO DEL MES: $${formattedMonthly}` : `VALOR $: $${formattedVal}`,
+    totRightX,
+    totY,
+    { align: 'right' }
+  )
 
+  if (prevBalanceVal !== 0) {
+    totY += 5
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8)
+    if (prevBalanceVal > 0) {
+      doc.setTextColor(180, 83, 9) // amber-700
+    } else {
+      doc.setTextColor(29, 78, 216) // blue-700
+    }
+    const signedPrevText =
+      prevBalanceVal > 0
+        ? `+$${prevBalanceVal.toLocaleString('es-CL')}`
+        : `-$${Math.abs(prevBalanceVal).toLocaleString('es-CL')}`
+    doc.text(`${prevBalanceLabel}: ${signedPrevText}`, totRightX, totY, { align: 'right' })
+  }
+
+  totY += 3
   doc.setDrawColor(212, 212, 216)
   doc.setLineWidth(0.25)
-  doc.line(totRightX - 60, curY + 12, totRightX, curY + 12)
+  doc.line(totRightX - 72, totY, totRightX, totY)
 
+  totY += 5.5
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9)
+  doc.setFontSize(9.5)
   doc.setTextColor(9, 9, 11)
-  doc.text(`TOTAL DE ARRIENDO: $${formattedVal}`, totRightX, curY + 18, { align: 'right' })
+  doc.text(
+    `${prevBalanceVal !== 0 ? 'TOTAL A PAGAR' : 'TOTAL DE ARRIENDO'}: $${formattedVal}`,
+    totRightX,
+    totY,
+    { align: 'right' }
+  )
+
+  if (isPartialPayment) {
+    totY += 5
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(7.5)
+    doc.setTextColor(180, 83, 9)
+    doc.text(
+      `ABONADO: $${collectedVal.toLocaleString('es-CL')}  |  PENDIENTE: $${pendingVal.toLocaleString('es-CL')}`,
+      totRightX,
+      totY,
+      { align: 'right' }
+    )
+  }
 
   // --- 5. MONTO EN PALABRAS ---
   curY += payBoxH + 4
@@ -385,6 +436,26 @@ export function generateVoucherVectorPdf(voucher: VoucherDetail, customDate?: st
     doc.setFontSize(7)
     doc.setTextColor(6, 95, 70) // #065f46
     doc.text(`PAGADO EL ${paymentDateStr}`, stampX + stampW / 2, stampY + 17, { align: 'center' })
+  } else if (isPartialPayment) {
+    const stampW = 62
+    const stampH = 22
+    const stampX = contentX + 2
+    const stampY = footerY
+
+    doc.setFillColor(255, 251, 235) // #fffbeb
+    doc.setDrawColor(217, 119, 6) // #d97706
+    doc.setLineWidth(0.8)
+    doc.roundedRect(stampX, stampY, stampW, stampH, 3, 3, 'FD')
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(13)
+    doc.setTextColor(180, 83, 9) // #b45309
+    doc.text('ABONO PARCIAL', stampX + stampW / 2, stampY + 10.5, { align: 'center' })
+
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(7)
+    doc.setTextColor(146, 64, 14) // #92400e
+    doc.text(`PENDIENTE: $${pendingVal.toLocaleString('es-CL')}`, stampX + stampW / 2, stampY + 17, { align: 'center' })
   }
 
   // Firma Arrendador

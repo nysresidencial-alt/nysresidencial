@@ -66,12 +66,21 @@ export async function POST(request: NextRequest) {
       targetEmail = cleanTenantEmail
     }
 
-    // Resolver Empresa Administradora del contrato vinculado al voucher (con fallback a la predeterminada)
+    // Resolver Empresa Administradora y saldos del voucher en DB
     let management: ManagementCompanyInfo | null = null
+    let dbPreviousBalance = Number(body.previousBalance) || 0
+    let dbPreviousBalanceLabel: string | null = body.previousBalanceLabel || null
+    let dbPendingBalance = Number(body.pendingBalance) || 0
+    let dbTotalMonth = Number(body.totalMonth) || Number(totalAmount) || 0
+
     if (voucherId) {
       const vRow = await prisma.leaseVoucher.findUnique({
         where: { id: String(voucherId) },
         select: {
+          previousBalance: true,
+          previousBalanceLabel: true,
+          pendingBalance: true,
+          totalMonth: true,
           contract: {
             select: {
               managementCompany: true,
@@ -79,6 +88,12 @@ export async function POST(request: NextRequest) {
           },
         },
       })
+      if (vRow) {
+        dbPreviousBalance = vRow.previousBalance || 0
+        dbPreviousBalanceLabel = vRow.previousBalanceLabel || null
+        dbPendingBalance = vRow.pendingBalance || 0
+        dbTotalMonth = vRow.totalMonth || dbTotalMonth
+      }
       const mc = vRow?.contract?.managementCompany
       if (mc) {
         management = {
@@ -115,6 +130,10 @@ export async function POST(request: NextRequest) {
       month: month || '',
       year: Number(year) || new Date().getFullYear(),
       totalAmount: Number(totalAmount) || 0,
+      totalMonth: dbTotalMonth,
+      previousBalance: dbPreviousBalance,
+      previousBalanceLabel: dbPreviousBalanceLabel,
+      pendingBalance: dbPendingBalance,
       paymentDate: paymentDate || null,
       isTestMode,
       testEmailTarget: targetEmail,
