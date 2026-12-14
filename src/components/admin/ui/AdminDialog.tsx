@@ -131,6 +131,7 @@ export function AdminConfirmDialog({
         <BaseAlertDialog.Backdrop className="adm-animate-fade fixed inset-0 z-[70] bg-[var(--adm-backdrop)] backdrop-blur-[2px]" />
         <BaseAlertDialog.Viewport className="fixed inset-0 z-[70] flex items-center justify-center p-4">
           <BaseAlertDialog.Popup
+            data-admin-nested-overlay="true"
             className={cn(
               'adm-animate-dialog w-full max-w-md overflow-hidden',
               'rounded-[var(--adm-radius-lg)] border border-[var(--adm-border)]',
