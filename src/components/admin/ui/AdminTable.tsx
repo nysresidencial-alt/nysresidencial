@@ -38,7 +38,7 @@ export function AdminTable({
       >
         <div
           className={cn(
-            'adm-scrollbar relative w-full overflow-x-auto',
+            'adm-scrollbar relative w-full overflow-x-auto [scroll-padding-inline-start:220px] [scroll-padding-inline-end:132px] [scroll-padding-top:48px]',
             maxHeightClassName
           )}
         >
@@ -100,7 +100,7 @@ export function AdminTableRow({
       data-slot="admin-table-row"
       data-selected={selected || undefined}
       className={cn(
-        'transition-colors duration-150 hover:bg-[var(--adm-surface-row-hover)]',
+        'group transition-colors duration-150 hover:bg-[var(--adm-surface-row-hover)]',
         selected && 'bg-[var(--adm-brand-tint)] hover:bg-[var(--adm-brand-tint)]',
         className
       )}
@@ -162,9 +162,9 @@ export function AdminTableCell({
         align === 'center' && 'text-center',
         numeric && 'adm-tabular whitespace-nowrap',
         sticky === 'left' &&
-          'sticky left-0 z-10 bg-[var(--adm-surface)] shadow-[var(--adm-shadow-sticky-r)]',
+          'sticky left-0 z-10 bg-[var(--adm-surface)] group-hover:bg-[var(--adm-surface-row-hover)] group-data-[selected=true]:bg-[var(--adm-brand-tint)] shadow-[var(--adm-shadow-sticky-r)] transition-colors duration-150',
         sticky === 'right' &&
-          'sticky right-0 z-10 bg-[var(--adm-surface)] shadow-[var(--adm-shadow-sticky-l)]',
+          'sticky right-0 z-10 bg-[var(--adm-surface)] group-hover:bg-[var(--adm-surface-row-hover)] group-data-[selected=true]:bg-[var(--adm-brand-tint)] shadow-[var(--adm-shadow-sticky-l)] transition-colors duration-150',
         className
       )}
       {...props}

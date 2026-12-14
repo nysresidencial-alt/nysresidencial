@@ -397,15 +397,22 @@ html.dark .admin-shell[data-admin-theme="dark"] {
   animation: adm-popover-in var(--adm-duration-fast) var(--adm-ease-enter);
 }
 
-/* Respeto estricto a prefers-reduced-motion (WCAG 2.2 SC 2.3.3) */
+/* Respeto intencional a prefers-reduced-motion (WCAG 2.2 SC 2.3.3):
+   elimina desplazamientos/escalados vestibulares, preservando feedback sutil de opacidad y estado */
 @media (prefers-reduced-motion: reduce) {
-  .admin-shell *,
-  .admin-shell *::before,
-  .admin-shell *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .admin-shell {
+    scroll-behavior: auto;
+  }
+
+  .admin-shell .adm-animate-drawer,
+  .admin-shell .adm-animate-dialog,
+  .admin-shell .adm-animate-popover {
+    animation-name: adm-fade-in;
+    animation-duration: 120ms;
+  }
+
+  .admin-shell .adm-animate-fade {
+    animation-duration: 100ms;
   }
 }
 

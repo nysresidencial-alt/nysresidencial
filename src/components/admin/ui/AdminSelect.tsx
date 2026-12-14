@@ -9,12 +9,18 @@ export interface AdminSelectProps extends React.SelectHTMLAttributes<HTMLSelectE
 }
 
 export const AdminSelect = React.forwardRef<HTMLSelectElement, AdminSelectProps>(
-  function AdminSelect({ className, containerClassName, children, ...props }, ref) {
+  function AdminSelect({ className, containerClassName, style, children, ...props }, ref) {
     return (
       <div className={cn('relative w-full', containerClassName)}>
         <select
           ref={ref}
           data-slot="admin-select"
+          style={{
+            WebkitAppearance: 'none',
+            MozAppearance: 'none',
+            appearance: 'none',
+            ...style,
+          }}
           className={cn(
             'adm-focus-ring h-9 w-full appearance-none rounded-[var(--adm-radius-md)] border border-[var(--adm-border-control)]',
             'bg-[var(--adm-surface)] pl-3 pr-8 text-[14px] text-[var(--adm-ink)]',
