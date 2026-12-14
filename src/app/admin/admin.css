@@ -306,14 +306,6 @@ html.dark .admin-shell[data-admin-theme="dark"] {
   color: var(--adm-ink-muted);
 }
 
-/* Ocultar flecha nativa en selects administrativos para evitar doble chevron */
-.admin-shell select[data-slot="admin-select"] {
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  background-image: none;
-}
-
 /* Scrollbar sutil y nativo al tema administrativo */
 .admin-shell .adm-scrollbar {
   scrollbar-width: thin;
