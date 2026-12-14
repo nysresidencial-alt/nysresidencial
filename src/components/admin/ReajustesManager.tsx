@@ -35,6 +35,12 @@ import {
   normalizePercentToDisplay,
 } from '@/lib/rent-adjustments'
 import { buildReajusteEmail } from '@/lib/reajuste-email-template'
+import {
+  DEFAULT_EMAIL_CONFIG,
+  EmailConfigData,
+  FALLBACK_MANAGEMENT_COMPANY,
+  ManagementCompanyInfo,
+} from '@/lib/email-config-types'
 import { formatDisplayDate } from '@/lib/contract-renewals'
 import {
   applyManualRentAdjustment,
@@ -69,6 +75,8 @@ export interface ReajusteContractItem {
   id: string
   companyId: string | null
   company: { id: string; code: string; name: string } | null
+  managementCompanyId?: string | null
+  managementCompany?: ManagementCompanyInfo | null
   building: string
   unitNumber: string
   propertyType: string
@@ -90,6 +98,8 @@ export interface ReajusteContractItem {
 interface ReajustesManagerProps {
   initialContracts: ReajusteContractItem[]
   companies: { id: string; code: string; name: string }[]
+  initialEmailConfig?: EmailConfigData
+  managementCompanies?: ManagementCompanyInfo[]
 }
 
 type CategoryTab = 'Tasa' | 'Sin Definir' | 'IPC' | 'Otros'
@@ -116,9 +126,23 @@ const CLASSIFICATION_LABELS: Record<string, string> = {
   'Sin Reajuste': 'Sin Reajuste',
 }
 
-export function ReajustesManager({ initialContracts, companies }: ReajustesManagerProps) {
+export function ReajustesManager({
+  initialContracts,
+  companies,
+  initialEmailConfig,
+  managementCompanies = [],
+}: ReajustesManagerProps) {
   const periodOptions = useMemo(() => getSemiannualPeriodOptions(), [])
   const defaultPeriod = useMemo(() => getDefaultSemiannualPeriod(), [])
+  const emailConfig = initialEmailConfig || DEFAULT_EMAIL_CONFIG
+  const activeTestEmail = emailConfig.testEmail || TEST_EMAIL
+  const defaultManagement = useMemo(
+    () =>
+      managementCompanies.find((m) => m.isDefault) ||
+      managementCompanies[0] ||
+      FALLBACK_MANAGEMENT_COMPANY,
+    [managementCompanies]
+  )
 
   const [contracts, setContracts] = useState<ReajusteContractItem[]>(initialContracts)
   const [selectedPeriodLabel, setSelectedPeriodLabel] = useState<string>(defaultPeriod.label)
@@ -131,12 +155,15 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('TODOS')
   const [ipcFreqFilter, setIpcFreqFilter] = useState<IpcFreqFilter>('TODOS')
 
-  // Modo de envío de correos (Prueba por defecto por seguridad)
-  const [emailMode, setEmailMode] = useState<'PRUEBA' | 'PRODUCCION'>('PRUEBA')
+  // Modo de envío de correos (sincronizado con configuración global de Notificaciones)
+  const [emailMode, setEmailMode] = useState<'PRUEBA' | 'PRODUCCION'>(
+    emailConfig.isTestMode ? 'PRUEBA' : 'PRODUCCION'
+  )
 
   // Vista previa de correo y envío de prueba directa
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false)
   const [previewSource, setPreviewSource] = useState<string>('SAMPLE_COMPLETA')
+  const [previewMgmtOverrideId, setPreviewMgmtOverrideId] = useState<string>('')
   const [isSendingPreviewTest, setIsSendingPreviewTest] = useState(false)
 
   // Selección y despliegue
@@ -477,23 +504,50 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
   }, [previewSource, enrichedContracts, activePeriod, baseRatePercent])
 
   const previewEmail = useMemo(() => {
+    const real = enrichedContracts.find((c) => c.id === previewSource)
+    const resolvedManagement =
+      (previewMgmtOverrideId
+        ? managementCompanies.find((m) => m.id === previewMgmtOverrideId)
+        : null) ||
+      real?.managementCompany ||
+      defaultManagement
+
     return buildReajusteEmail({
+      config: emailConfig,
+      management: resolvedManagement,
       ...previewSamplePayload,
       isTestMode: emailMode === 'PRUEBA',
-      testEmailTarget: TEST_EMAIL,
+      testEmailTarget: activeTestEmail,
     })
-  }, [previewSamplePayload, emailMode])
+  }, [
+    previewSamplePayload,
+    emailMode,
+    previewSource,
+    previewMgmtOverrideId,
+    enrichedContracts,
+    managementCompanies,
+    defaultManagement,
+    emailConfig,
+    activeTestEmail,
+  ])
 
   async function handleSendPreviewTestEmail() {
     setIsSendingPreviewTest(true)
+    const real = enrichedContracts.find((c) => c.id === previewSource)
+    const resolvedMgmtId =
+      previewMgmtOverrideId || real?.managementCompanyId || defaultManagement.id
     try {
       const response = await fetch('/api/admin/reajustes/send-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           previewSample: true,
-          testEmail: TEST_EMAIL,
-          sample: previewSamplePayload,
+          testEmail: activeTestEmail,
+          sample: {
+            ...previewSamplePayload,
+            managementCompanyId:
+              resolvedMgmtId !== 'default-fallback' ? resolvedMgmtId : undefined,
+          },
         }),
       })
       const data = await response.json()
@@ -1264,6 +1318,14 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
                                 <span className={c.tenantEmail ? '' : 'text-amber-600 dark:text-amber-400'}>
                                   {c.tenantEmail || 'Sin correo'}
                                 </span>
+                                {(c.managementCompany?.name || defaultManagement.name) && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-foreground/70 font-semibold">
+                                      Adm: {c.managementCompany?.name || defaultManagement.name}
+                                    </span>
+                                  </>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -1814,8 +1876,22 @@ export function ReajustesManager({ initialContracts, companies }: ReajustesManag
                 </select>
               </div>
 
-              <span className="text-[11px] font-semibold text-muted-foreground">
-                Vista actual:{' '}
+              <span className="text-[11px] font-semibold text-muted-foreground flex items-center gap-2">
+                {managementCompanies.length > 0 && (
+                  <select
+                    value={previewMgmtOverrideId}
+                    onChange={(e) => setPreviewMgmtOverrideId(e.target.value)}
+                    className="py-1 px-2 text-[11px] font-bold bg-background border border-border rounded-lg text-foreground cursor-pointer"
+                    title="Probar con el encabezado y pie de otra Administración"
+                  >
+                    <option value="">Adm. del contrato</option>
+                    {managementCompanies.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <strong className={emailMode === 'PRUEBA' ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
                   {emailMode === 'PRUEBA' ? 'Modo Prueba' : 'Modo Producción'}
                 </strong>

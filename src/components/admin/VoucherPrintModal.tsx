@@ -76,6 +76,16 @@ export interface VoucherDetail {
       phone: string | null
       email: string | null
     } | null
+    managementCompany?: {
+      id: string
+      name: string
+      rut: string | null
+      logoUrl: string | null
+      email: string | null
+      phone: string | null
+      address: string | null
+      isDefault: boolean
+    } | null
   }
   company?: {
     id: string

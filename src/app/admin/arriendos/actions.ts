@@ -17,6 +17,7 @@ async function checkAuth(action: 'view' | 'create' | 'edit' | 'delete') {
 
 export interface ContractFormData {
   companyId?: string | null
+  managementCompanyId?: string | null
   newAssignee?: string | null
   building: string
   unitNumber: string
@@ -109,6 +110,8 @@ export async function updateContractRecord(contractId: string, data: ContractFor
       where: { id: contractId },
       data: {
         companyId: data.companyId || null,
+        managementCompanyId:
+          data.managementCompanyId !== undefined ? (data.managementCompanyId || null) : undefined,
         newAssignee: data.newAssignee?.trim() || null,
         building: data.building.trim().toUpperCase(),
         unitNumber: data.unitNumber.trim(),
@@ -351,6 +354,7 @@ export async function createContractRecord(data: ContractFormData) {
     const created = await prisma.rentalContract.create({
       data: {
         companyId: data.companyId || null,
+        managementCompanyId: data.managementCompanyId || null,
         newAssignee: data.newAssignee?.trim() || null,
         building: data.building.trim().toUpperCase(),
         unitNumber: data.unitNumber.trim(),

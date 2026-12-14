@@ -218,10 +218,10 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
         },
         {
           key: 'correos',
-          name: 'Correos y Notificaciones',
+          name: 'Notificaciones',
           href: '/admin/correos',
           icon: Mail,
-          description: 'Directorio y envío masivo a arrendatarios',
+          description: 'Vouchers, reajustes, administraciones y envíos',
         },
       ],
     },

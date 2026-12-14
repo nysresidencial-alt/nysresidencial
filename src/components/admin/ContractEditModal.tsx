@@ -68,6 +68,14 @@ export interface ContractWorkOrderSummary extends WorkOrderPdfData {
 export interface ContractItem {
   id: string
   companyId: string | null
+  managementCompanyId?: string | null
+  managementCompany?: {
+    id: string
+    name: string
+    rut: string | null
+    email?: string | null
+    phone?: string | null
+  } | null
   newAssignee: string | null
   building: string
   unitNumber: string
@@ -132,6 +140,7 @@ export interface ContractItem {
 interface ContractEditModalProps {
   contract: ContractItem | null // null para crear nuevo
   companies: { id: string; code: string; name: string }[]
+  managementCompanies?: { id: string; name: string; rut: string | null }[]
   buildings: string[]
   initialMode?: 'view' | 'edit'
   initialTab?: 'inmueble' | 'arrendatario' | 'valores'
@@ -477,6 +486,7 @@ const AdditionalContactsSection = React.memo(function AdditionalContactsSection(
 export function ContractEditModal({
   contract,
   companies,
+  managementCompanies = [],
   buildings,
   initialMode,
   initialTab,
@@ -497,6 +507,7 @@ export function ContractEditModal({
 
   // Inmueble
   const [companyId, setCompanyId] = useState(contract?.companyId || companies[0]?.id || '')
+  const [managementCompanyId, setManagementCompanyId] = useState(contract?.managementCompanyId || '')
   const [building, setBuilding] = useState(contract?.building || buildings[0] || 'AMALFI')
   const [unitNumber, setUnitNumber] = useState(contract?.unitNumber || '')
   const [propertyType, setPropertyType] = useState(contract?.propertyType || 'Departamento')
@@ -667,6 +678,7 @@ export function ContractEditModal({
 
     const payload: ContractFormData = {
       companyId: companyId || null,
+      managementCompanyId: managementCompanyId || null,
       building: building.trim(),
       unitNumber: unitNumber.trim(),
       propertyType: propertyType.trim(),
@@ -1005,6 +1017,14 @@ export function ContractEditModal({
                     <span className="text-muted-foreground block text-[11px]">Empresa Propietaria:</span>
                     <span className="text-foreground font-semibold">
                       {contract.company?.name || 'Inversiones NyS'} {contract.company?.code ? `(${contract.company.code})` : ''}
+                    </span>
+                  </div>
+                  <div className="col-span-2">
+                    <span className="text-muted-foreground block text-[11px]">Empresa Administradora (Correos y Vouchers):</span>
+                    <span className="text-foreground font-semibold">
+                      {contract.managementCompany?.name ||
+                        managementCompanies.find((m) => m.id === contract.managementCompanyId)?.name ||
+                        'Sin asignar (usa predeterminada)'}
                     </span>
                   </div>
                   {contract.address && (
@@ -1581,6 +1601,24 @@ export function ContractEditModal({
                       ))}
                     </select>
                   </div>
+
+                  {managementCompanies.length > 0 && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground">Empresa Administradora</label>
+                      <select
+                        value={managementCompanyId}
+                        onChange={(e) => setManagementCompanyId(e.target.value)}
+                        className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
+                      >
+                        <option value="">-- Predeterminada --</option>
+                        {managementCompanies.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   <ComboboxCustom
                     label="Edificio / Inmueble"

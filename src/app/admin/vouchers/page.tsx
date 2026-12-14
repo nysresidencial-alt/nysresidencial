@@ -1,6 +1,7 @@
 import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { VouchersManager } from '@/components/admin/VouchersManager'
+import { getDefaultManagementCompany } from '@/lib/email-config'
 import { redirect } from 'next/navigation'
 import type { Metadata } from 'next'
 
@@ -21,11 +22,14 @@ export default async function VouchersAdminPage() {
     redirect('/admin')
   }
 
-  // 1. Obtener todas las empresas propietarias
-  const companies = await prisma.ownerCompany.findMany({
-    select: { id: true, code: true, name: true },
-    orderBy: { code: 'asc' },
-  })
+  // 1. Obtener empresas propietarias y administración predeterminada
+  const [companies, defaultManagement] = await Promise.all([
+    prisma.ownerCompany.findMany({
+      select: { id: true, code: true, name: true },
+      orderBy: { code: 'asc' },
+    }),
+    getDefaultManagementCompany(),
+  ])
 
   // 2. Obtener lista de edificios únicos (solo de contratos con propietarios activos)
   const contracts = await prisma.rentalContract.findMany({
@@ -99,6 +103,18 @@ export default async function VouchersAdminPage() {
               email: true,
             },
           },
+          managementCompany: {
+            select: {
+              id: true,
+              name: true,
+              rut: true,
+              logoUrl: true,
+              email: true,
+              phone: true,
+              address: true,
+              isDefault: true,
+            },
+          },
         },
       },
       company: {
@@ -167,6 +183,7 @@ export default async function VouchersAdminPage() {
       assigneeRut: v.contract.assigneeRut,
       vouchersHistory: (v.contract as any).vouchers || [],
       company: v.contract.company || null,
+      managementCompany: v.contract.managementCompany || defaultManagement,
     },
     company: v.company || v.contract.company || null,
   }))

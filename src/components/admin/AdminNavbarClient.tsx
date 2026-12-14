@@ -166,10 +166,10 @@ export function AdminNavbarClient({ currentUser }: AdminNavProps) {
         },
         {
           key: 'correos',
-          name: 'Correos y Notificaciones',
+          name: 'Notificaciones',
           href: '/admin/correos',
           icon: Mail,
-          description: 'Directorio de correos de arrendatarios, plantillas dinámicas y modo de envío',
+          description: 'Plantillas de vouchers y reajustes, empresas administradoras y modo de envío',
         },
         {
           key: 'datos',
@@ -322,7 +322,7 @@ export function AdminNavbarClient({ currentUser }: AdminNavProps) {
               { name: 'Vouchers', href: '/admin/vouchers', icon: Receipt },
               { name: 'Propietarios', href: '/admin/propietarios', icon: ShieldCheck },
               { name: 'Carga de Datos', href: '/admin/datos', icon: FileSpreadsheet },
-              { name: 'Correos', href: '/admin/correos', icon: Mail },
+              { name: 'Notificaciones', href: '/admin/correos', icon: Mail },
             ].map((tab) => {
               const isActive = pathname.startsWith(tab.href);
               const Icon = tab.icon;

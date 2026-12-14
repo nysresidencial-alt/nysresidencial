@@ -49,6 +49,7 @@ import { deleteContractRecord, changeContractStatus } from '@/app/admin/arriendo
 interface ArriendosManagerProps {
   initialContracts: ContractItem[]
   companies: { id: string; code: string; name: string }[]
+  managementCompanies?: { id: string; name: string; rut: string | null }[]
   buildings: string[]
   isSuperadmin: boolean
 }
@@ -110,6 +111,7 @@ function getDefaultVisibleColumns(): Record<string, boolean> {
 export function ArriendosManager({
   initialContracts,
   companies,
+  managementCompanies = [],
   buildings,
   isSuperadmin,
 }: ArriendosManagerProps) {
@@ -1763,6 +1765,7 @@ export function ArriendosManager({
           key={editingContract?.id || 'new-contract'}
           contract={editingContract}
           companies={companies}
+          managementCompanies={managementCompanies}
           buildings={buildings}
           initialMode={isCreating ? 'edit' : modalInitialMode}
           initialTab={modalInitialTab}

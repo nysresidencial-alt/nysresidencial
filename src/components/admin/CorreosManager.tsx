@@ -1,6 +1,7 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useMemo, useState } from 'react'
+import Link from 'next/link'
 import {
   Mail,
   Search,
@@ -13,28 +14,42 @@ import {
   Send,
   Loader2,
   Building,
-  User,
   Phone,
   ShieldCheck,
-  Info,
-  Clock,
-  Sparkles,
-  ToggleLeft,
-  ToggleRight,
   RotateCcw,
   Save,
-  AtSign,
   Copy,
+  Plus,
+  Trash2,
+  UploadCloud,
+  Star,
+  FlaskConical,
+  Rocket,
+  Receipt,
+  TrendingUp,
+  Briefcase,
+  Users,
+  ExternalLink,
 } from 'lucide-react'
+import { createClient } from '@/utils/supabase/client'
 import {
-  updateTenantContact,
-  sendTestEmailAction,
+  assignContractManagementCompany,
+  bulkAssignManagementCompany,
+  deleteManagementCompany,
   saveEmailConfig,
+  saveManagementCompany,
+  sendTestEmailAction,
+  setDefaultManagementCompany,
+  updateTenantContact,
 } from '@/app/admin/correos/actions'
 import {
-  EmailConfigData,
   DEFAULT_EMAIL_CONFIG,
+  EmailConfigData,
+  FALLBACK_MANAGEMENT_COMPANY,
+  ManagementCompanyInfo,
 } from '@/lib/email-config-types'
+import { buildVoucherEmail } from '@/lib/voucher-email-template'
+import { buildReajusteEmail } from '@/lib/reajuste-email-template'
 
 export interface TenantContractItem {
   id: string
@@ -46,6 +61,7 @@ export interface TenantContractItem {
   tenantRut: string | null
   tenantPhone: string | null
   tenantEmail: string | null
+  managementCompanyId: string | null
   company: {
     id: string
     code: string
@@ -56,612 +72,1062 @@ export interface TenantContractItem {
 interface CorreosManagerProps {
   initialContracts: TenantContractItem[]
   initialConfig?: EmailConfigData
+  initialManagementCompanies?: ManagementCompanyInfo[]
 }
 
-export function CorreosManager({ initialContracts, initialConfig }: CorreosManagerProps) {
+type MainTab = 'administraciones' | 'directorio' | 'plantillas' | 'configuracion'
+type TemplateKind = 'voucher' | 'reajuste'
+
+const VOUCHER_VARS = [
+  { tag: '{ARRENDATARIO}', label: 'Arrendatario' },
+  { tag: '{EDIFICIO}', label: 'Edificio' },
+  { tag: '{UNIDAD}', label: 'Unidad' },
+  { tag: '{MES}', label: 'Mes' },
+  { tag: '{ANO}', label: 'Año' },
+  { tag: '{MONTO}', label: 'Monto' },
+  { tag: '{RECIBO}', label: 'N° Recibo' },
+  { tag: '{FECHA}', label: 'Fecha Pago' },
+  { tag: '{ADMINISTRACION}', label: 'Administración' },
+]
+
+const REAJUSTE_VARS = [
+  { tag: '{ARRENDATARIO}', label: 'Arrendatario' },
+  { tag: '{EDIFICIO}', label: 'Edificio' },
+  { tag: '{UNIDAD}', label: 'Unidad' },
+  { tag: '{PERIODO}', label: 'Período' },
+  { tag: '{FECHA}', label: 'Fecha Vigencia' },
+  { tag: '{TASA}', label: 'Tasa Aplicada' },
+  { tag: '{TASA_BASE}', label: 'Tasa Base' },
+  { tag: '{MESES}', label: 'Meses (Proporcional)' },
+  { tag: '{MONTO_ANTERIOR}', label: 'Canon Anterior' },
+  { tag: '{MONTO_REAJUSTE}', label: 'Monto Reajuste' },
+  { tag: '{NUEVO_MONTO}', label: 'Nuevo Canon' },
+  { tag: '{ADMINISTRACION}', label: 'Administración' },
+]
+
+export function CorreosManager({
+  initialContracts,
+  initialConfig,
+  initialManagementCompanies = [],
+}: CorreosManagerProps) {
   const [contracts, setContracts] = useState<TenantContractItem[]>(initialContracts)
+  const [managementCompanies, setManagementCompanies] = useState<ManagementCompanyInfo[]>(
+    initialManagementCompanies
+  )
   const [config, setConfig] = useState<EmailConfigData>(initialConfig || DEFAULT_EMAIL_CONFIG)
-  const [activeTab, setActiveTab] = useState<'directorio' | 'plantillas' | 'configuracion'>('directorio')
 
-  // Filtros de directorio
+  const [activeTab, setActiveTab] = useState<MainTab>('administraciones')
+  const [templateKind, setTemplateKind] = useState<TemplateKind>('voucher')
+  const [previewReajusteProportional, setPreviewReajusteProportional] = useState(false)
+
+  // Administración seleccionada para previsualizar correos
+  const [previewMgmtId, setPreviewMgmtId] = useState<string>(
+    initialManagementCompanies.find((m) => m.isDefault)?.id ||
+      initialManagementCompanies[0]?.id ||
+      ''
+  )
+
+  // Feedback banner
+  const [feedback, setFeedback] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
+  const [copiedVar, setCopiedVar] = useState<string | null>(null)
+
+  // Modal de creación / edición de Administración
+  const [editingMgmt, setEditingMgmt] = useState<ManagementCompanyInfo | null>(null)
+  const [isMgmtModalOpen, setIsMgmtModalOpen] = useState(false)
+  const [mgmtName, setMgmtName] = useState('')
+  const [mgmtRut, setMgmtRut] = useState('')
+  const [mgmtEmail, setMgmtEmail] = useState('')
+  const [mgmtPhone, setMgmtPhone] = useState('')
+  const [mgmtAddress, setMgmtAddress] = useState('')
+  const [mgmtLogoUrl, setMgmtLogoUrl] = useState('')
+  const [mgmtIsDefault, setMgmtIsDefault] = useState(false)
+  const [isSavingMgmt, setIsSavingMgmt] = useState(false)
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false)
+
+  // Filtros y selección en Asignación / Directorio
   const [searchTerm, setSearchTerm] = useState('')
-  const [filterType, setFilterType] = useState<'todos' | 'sin_correo' | 'con_correo'>('todos')
+  const [filterEmailStatus, setFilterEmailStatus] = useState<'todos' | 'con_correo' | 'sin_correo'>('todos')
+  const [filterMgmtId, setFilterMgmtId] = useState<string>('TODAS')
+  const [filterBuilding, setFilterBuilding] = useState<string>('TODOS')
+  const [selectedContractIds, setSelectedContractIds] = useState<Set<string>>(new Set())
+  const [bulkTargetMgmtId, setBulkTargetMgmtId] = useState<string>(
+    initialManagementCompanies[0]?.id || ''
+  )
+  const [isBulkAssigning, setIsBulkAssigning] = useState(false)
+  const [assigningRowId, setAssigningRowId] = useState<string | null>(null)
 
-  // Edición inline de correo en el directorio
-  const [editingId, setEditingId] = useState<string | null>(null)
+  // Edición inline de correo/teléfono en directorio
+  const [editingContactId, setEditingContactId] = useState<string | null>(null)
   const [editEmail, setEditEmail] = useState('')
   const [editPhone, setEditPhone] = useState('')
   const [isSavingContact, setIsSavingContact] = useState(false)
 
-  // Guardado de configuración
+  // Guardado de plantillas / modo envío
   const [isSavingConfig, setIsSavingConfig] = useState(false)
-  const [isSavingTestEmail, setIsSavingTestEmail] = useState(false)
   const [isSendingTest, setIsSendingTest] = useState(false)
-  const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
-  const [copiedVar, setCopiedVar] = useState<string | null>(null)
 
-  // Métricas rápidas
-  const stats = useMemo(() => {
-    const total = contracts.length
-    const withEmail = contracts.filter((c) => Boolean(c.tenantEmail && c.tenantEmail.trim() !== '')).length
-    const withoutEmail = total - withEmail
-    const percentage = total > 0 ? Math.round((withEmail / total) * 100) : 0
-    return { total, withEmail, withoutEmail, percentage }
+  function showMessage(text: string, type: 'success' | 'error' = 'success') {
+    setFeedback({ text, type })
+  }
+
+  const defaultManagement = useMemo(
+    () =>
+      managementCompanies.find((m) => m.isDefault) ||
+      managementCompanies[0] ||
+      FALLBACK_MANAGEMENT_COMPANY,
+    [managementCompanies]
+  )
+
+  const managementMap = useMemo(() => {
+    const map = new Map<string, ManagementCompanyInfo>()
+    for (const m of managementCompanies) map.set(m.id, m)
+    return map
+  }, [managementCompanies])
+
+  // Conteo en vivo de contratos por administración
+  const assignmentCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    let unassigned = 0
+    for (const c of contracts) {
+      if (c.managementCompanyId && managementMap.has(c.managementCompanyId)) {
+        counts.set(c.managementCompanyId, (counts.get(c.managementCompanyId) || 0) + 1)
+      } else {
+        unassigned++
+      }
+    }
+    return { counts, unassigned }
+  }, [contracts, managementMap])
+
+  const buildings = useMemo(() => {
+    const set = new Set<string>()
+    for (const c of contracts) if (c.building) set.add(c.building)
+    return Array.from(set).sort()
   }, [contracts])
 
-  // Filtrado de contratos en la tabla
   const filteredContracts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase()
     return contracts.filter((c) => {
-      const hasEmail = Boolean(c.tenantEmail && c.tenantEmail.trim() !== '')
-      if (filterType === 'sin_correo' && hasEmail) return false
-      if (filterType === 'con_correo' && !hasEmail) return false
+      const hasEmail = Boolean(c.tenantEmail && c.tenantEmail.trim())
+      if (filterEmailStatus === 'con_correo' && !hasEmail) return false
+      if (filterEmailStatus === 'sin_correo' && hasEmail) return false
 
-      if (searchTerm.trim()) {
-        const query = searchTerm.toLowerCase().trim()
-        const matchName = c.tenantName.toLowerCase().includes(query)
-        const matchRut = (c.tenantRut || '').toLowerCase().includes(query)
-        const matchProp = `${c.building} ${c.unitNumber}`.toLowerCase().includes(query)
-        const matchEmail = (c.tenantEmail || '').toLowerCase().includes(query)
-        const matchComp = (c.company?.name || c.company?.code || '').toLowerCase().includes(query)
-        if (!matchName && !matchRut && !matchProp && !matchEmail && !matchComp) return false
+      if (filterMgmtId === 'SIN_ASIGNAR' && c.managementCompanyId) return false
+      if (filterMgmtId !== 'TODAS' && filterMgmtId !== 'SIN_ASIGNAR' && c.managementCompanyId !== filterMgmtId) {
+        return false
+      }
+
+      if (filterBuilding !== 'TODOS' && c.building !== filterBuilding) return false
+
+      if (q) {
+        const hay = `${c.building} ${c.unitNumber} ${c.tenantName} ${c.tenantRut || ''} ${c.tenantEmail || ''} ${c.company?.name || ''} ${c.company?.code || ''}`.toLowerCase()
+        if (!hay.includes(q)) return false
       }
       return true
     })
-  }, [contracts, filterType, searchTerm])
+  }, [contracts, filterEmailStatus, filterMgmtId, filterBuilding, searchTerm])
 
-  // Datos simulados para la vista previa en vivo
-  const samplePreview = useMemo(() => {
-    const replaceSample = (str: string) => {
-      return (str || '')
-        .replace(/{RECIBO}/g, '540')
-        .replace(/{EDIFICIO}/g, 'LIBERTADOR')
-        .replace(/{UNIDAD}/g, 'D-201')
-        .replace(/{MES}/g, 'Noviembre')
-        .replace(/{ANO}/g, '2026')
-        .replace(/{ARRENDATARIO}/g, 'Inés Urrutia Pinto')
-        .replace(/{MONTO}/g, '303.773')
-        .replace(/{FECHA}/g, new Date().toLocaleDateString('es-CL'))
+  // Administración activa en vista previa
+  const previewManagement = useMemo(() => {
+    return (
+      managementCompanies.find((m) => m.id === previewMgmtId) ||
+      defaultManagement
+    )
+  }, [managementCompanies, previewMgmtId, defaultManagement])
+
+  // HTML en vivo de la vista previa (exactamente igual al que se envía por SMTP)
+  const liveEmailPreview = useMemo(() => {
+    if (templateKind === 'reajuste') {
+      const rate = previewReajusteProportional ? 1.5 : 3
+      const prevRent = 500000
+      const delta = Math.round(prevRent * (rate / 100))
+      return buildReajusteEmail({
+        config,
+        management: previewManagement,
+        tenantName: 'Inés Urrutia Pinto',
+        tenantEmail: 'cliente@ejemplo.cl',
+        building: 'LIBERTADOR',
+        unitNumber: 'D-201',
+        periodLabel: 'Enero 2027',
+        effectiveDate: '2027-01-01',
+        previousRent: prevRent,
+        adjustmentAmount: delta,
+        newRent: prevRent + delta,
+        appliedRate: rate,
+        baseRate: 3,
+        ruleApplied: previewReajusteProportional ? 'Proporcional (3m → 1.5%)' : 'Completa (3%)',
+        monthsElapsed: previewReajusteProportional ? 3 : 12,
+        isTestMode: config.isTestMode,
+        testEmailTarget: config.testEmail,
+      })
     }
 
-    return {
-      subject: replaceSample(config.subject),
-      intro: replaceSample(config.introMessage),
-      footerNote: replaceSample(config.footerNote),
+    return buildVoucherEmail({
+      config,
+      management: previewManagement,
+      receiptNumber: '540',
+      tenantName: 'Inés Urrutia Pinto',
+      tenantEmail: 'cliente@ejemplo.cl',
+      building: 'LIBERTADOR',
+      unitNumber: 'D-201',
+      month: 'Noviembre',
+      year: 2026,
+      totalAmount: 303773,
+      paymentDate: new Date().toLocaleDateString('es-CL'),
+      isTestMode: config.isTestMode,
+      testEmailTarget: config.testEmail,
+    })
+  }, [templateKind, previewReajusteProportional, config, previewManagement])
+
+  // ============================================================================
+  // HANDLERS: ADMINISTRACIONES
+  // ============================================================================
+  function openCreateMgmtModal() {
+    setEditingMgmt(null)
+    setMgmtName('')
+    setMgmtRut('')
+    setMgmtEmail('')
+    setMgmtPhone('')
+    setMgmtAddress('')
+    setMgmtLogoUrl('')
+    setMgmtIsDefault(managementCompanies.length === 0)
+    setIsMgmtModalOpen(true)
+  }
+
+  function openEditMgmtModal(m: ManagementCompanyInfo) {
+    setEditingMgmt(m)
+    setMgmtName(m.name)
+    setMgmtRut(m.rut || '')
+    setMgmtEmail(m.email || '')
+    setMgmtPhone(m.phone || '')
+    setMgmtAddress(m.address || '')
+    setMgmtLogoUrl(m.logoUrl || '')
+    setMgmtIsDefault(m.isDefault)
+    setIsMgmtModalOpen(true)
+  }
+
+  async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (!file.type.startsWith('image/')) {
+      showMessage('Selecciona un archivo de imagen válido (PNG, JPG o WebP)', 'error')
+      return
     }
-  }, [config])
+    if (file.size > 2 * 1024 * 1024) {
+      showMessage('El logo no debe superar los 2 MB', 'error')
+      return
+    }
 
-  const availableVariables = [
-    { tag: '{ARRENDATARIO}', label: 'Nombre' },
-    { tag: '{EDIFICIO}', label: 'Edificio' },
-    { tag: '{UNIDAD}', label: 'Unidad' },
-    { tag: '{MES}', label: 'Mes' },
-    { tag: '{ANO}', label: 'Año' },
-    { tag: '{MONTO}', label: 'Monto' },
-    { tag: '{RECIBO}', label: 'N° Recibo' },
-    { tag: '{FECHA}', label: 'Fecha Pago' },
-  ]
+    setIsUploadingLogo(true)
+    try {
+      const supabase = createClient()
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'png'
+      const safeExt = ['png', 'jpg', 'jpeg', 'webp'].includes(ext) ? ext : 'png'
+      const randomHash = Math.random().toString(36).substring(2, 10)
+      const filePath = `logos/${randomHash}_${Date.now()}.${safeExt}`
 
-  function copyVariableToClipboard(tag: string) {
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(tag)
-      setCopiedVar(tag)
-      setTimeout(() => setCopiedVar(null), 2000)
+      const { error } = await supabase.storage
+        .from('properties')
+        .upload(filePath, file, {
+          cacheControl: '31536000',
+          upsert: true,
+          contentType: file.type || `image/${safeExt}`,
+        })
+
+      if (error) {
+        showMessage(`Error al subir el logo: ${error.message}`, 'error')
+      } else {
+        const { data: pub } = supabase.storage.from('properties').getPublicUrl(filePath)
+        if (pub?.publicUrl) {
+          setMgmtLogoUrl(pub.publicUrl)
+          showMessage('Logo subido correctamente')
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error subiendo logo'
+      showMessage(msg, 'error')
+    } finally {
+      setIsUploadingLogo(false)
+      e.target.value = ''
     }
   }
 
-  function startEditing(c: TenantContractItem) {
-    setEditingId(c.id)
-    setEditEmail(c.tenantEmail || '')
-    setEditPhone(c.tenantPhone || '')
+  async function handleSaveMgmt(e: React.FormEvent) {
+    e.preventDefault()
+    if (!mgmtName.trim()) {
+      showMessage('El nombre de la administración es obligatorio', 'error')
+      return
+    }
+
+    setIsSavingMgmt(true)
+    const res = await saveManagementCompany({
+      id: editingMgmt?.id,
+      name: mgmtName,
+      rut: mgmtRut,
+      logoUrl: mgmtLogoUrl,
+      email: mgmtEmail,
+      phone: mgmtPhone,
+      address: mgmtAddress,
+      isDefault: mgmtIsDefault,
+    })
+    setIsSavingMgmt(false)
+
+    if (res?.error || !res?.company) {
+      showMessage(res?.error || 'Error al guardar la administración', 'error')
+      return
+    }
+
+    const saved = res.company
+    setManagementCompanies((prev) => {
+      const withoutTarget = prev
+        .filter((item) => item.id !== saved.id)
+        .map((item) => (saved.isDefault ? { ...item, isDefault: false } : item))
+      return [...withoutTarget, saved].sort((a, b) => {
+        if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1
+        return a.name.localeCompare(b.name)
+      })
+    })
+
+    if (!previewMgmtId) setPreviewMgmtId(saved.id)
+    if (!bulkTargetMgmtId) setBulkTargetMgmtId(saved.id)
+
+    setIsMgmtModalOpen(false)
+    showMessage(
+      editingMgmt
+        ? `Administración "${saved.name}" actualizada`
+        : `Administración "${saved.name}" creada`
+    )
   }
 
-  function cancelEditing() {
-    setEditingId(null)
-    setEditEmail('')
-    setEditPhone('')
+  async function handleSetDefaultMgmt(id: string, name: string) {
+    const res = await setDefaultManagementCompany(id)
+    if (res?.error) {
+      showMessage(res.error, 'error')
+      return
+    }
+    setManagementCompanies((prev) =>
+      prev
+        .map((m) => ({ ...m, isDefault: m.id === id }))
+        .sort((a, b) => {
+          if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1
+          return a.name.localeCompare(b.name)
+        })
+    )
+    showMessage(`"${name}" marcada como administración predeterminada`)
   }
 
-  async function saveContact(contractId: string) {
+  async function handleDeleteMgmt(m: ManagementCompanyInfo) {
+    const count = assignmentCounts.counts.get(m.id) || 0
+    const warn =
+      count > 0
+        ? `Tiene ${count} arriendo(s) asignado(s), que quedarán sin asignación explícita (usarán la predeterminada).`
+        : 'No tiene arriendos asignados.'
+    if (!confirm(`¿Eliminar la administración "${m.name}"? ${warn}`)) return
+
+    const res = await deleteManagementCompany(m.id)
+    if (res?.error) {
+      showMessage(res.error, 'error')
+      return
+    }
+
+    setManagementCompanies((prev) => prev.filter((item) => item.id !== m.id))
+    setContracts((prev) =>
+      prev.map((c) => (c.managementCompanyId === m.id ? { ...c, managementCompanyId: null } : c))
+    )
+    showMessage(`Administración "${m.name}" eliminada`)
+  }
+
+  // ============================================================================
+  // HANDLERS: ASIGNACIÓN Y DIRECTORIO
+  // ============================================================================
+  async function handleAssignRow(contractId: string, nextMgmtId: string) {
+    setAssigningRowId(contractId)
+    const val = nextMgmtId || null
+    const res = await assignContractManagementCompany(contractId, val)
+    setAssigningRowId(null)
+
+    if (res?.error) {
+      showMessage(res.error, 'error')
+      return
+    }
+
+    setContracts((prev) =>
+      prev.map((c) => (c.id === contractId ? { ...c, managementCompanyId: val } : c))
+    )
+    const name = val ? managementMap.get(val)?.name : 'Sin asignar'
+    showMessage(`Arriendo asignado a: ${name}`)
+  }
+
+  async function handleBulkAssign() {
+    if (selectedContractIds.size === 0) return
+    setIsBulkAssigning(true)
+    const ids = Array.from(selectedContractIds)
+    const targetVal = bulkTargetMgmtId === '__CLEAR__' ? null : bulkTargetMgmtId || null
+    const res = await bulkAssignManagementCompany(ids, targetVal)
+    setIsBulkAssigning(false)
+
+    if (res?.error) {
+      showMessage(res.error, 'error')
+      return
+    }
+
+    setContracts((prev) =>
+      prev.map((c) =>
+        selectedContractIds.has(c.id) ? { ...c, managementCompanyId: targetVal } : c
+      )
+    )
+    setSelectedContractIds(new Set())
+    const label = targetVal ? managementMap.get(targetVal)?.name || 'Administración' : 'Sin asignar'
+    showMessage(`${res.count || ids.length} arriendo(s) asignado(s) a "${label}"`)
+  }
+
+  function toggleSelectContract(id: string) {
+    setSelectedContractIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleSelectAllFiltered() {
+    const ids = filteredContracts.map((c) => c.id)
+    const allSelected = ids.length > 0 && ids.every((id) => selectedContractIds.has(id))
+    setSelectedContractIds(allSelected ? new Set() : new Set(ids))
+  }
+
+  async function handleSaveTenantContact(contractId: string) {
     setIsSavingContact(true)
     const res = await updateTenantContact(contractId, {
       tenantEmail: editEmail,
       tenantPhone: editPhone,
     })
-
-    if (res.success && res.contract) {
-      setContracts((prev) =>
-        prev.map((c) =>
-          c.id === contractId
-            ? { ...c, tenantEmail: res.contract.tenantEmail, tenantPhone: res.contract.tenantPhone }
-            : c
-        )
-      )
-      setFeedbackMessage({
-        text: `Contacto de ${res.contract.tenantName} actualizado correctamente`,
-        type: 'success',
-      })
-      cancelEditing()
-    } else {
-      setFeedbackMessage({
-        text: res.error || 'No se pudo actualizar el contacto',
-        type: 'error',
-      })
-    }
     setIsSavingContact(false)
+
+    if (res?.error) {
+      showMessage(res.error, 'error')
+      return
+    }
+
+    setContracts((prev) =>
+      prev.map((c) =>
+        c.id === contractId
+          ? {
+              ...c,
+              tenantEmail: editEmail.trim() ? editEmail.trim().toLowerCase() : null,
+              tenantPhone: editPhone.trim() ? editPhone.trim() : null,
+            }
+          : c
+      )
+    )
+    setEditingContactId(null)
+    showMessage('Datos de contacto del arrendatario actualizados')
   }
 
-  // Guardar plantilla de correo
-  async function handleSaveTemplate() {
+  // ============================================================================
+  // HANDLERS: PLANTILLAS Y MODO DE ENVÍO
+  // ============================================================================
+  async function handleSaveConfig(patch?: Partial<EmailConfigData>) {
     setIsSavingConfig(true)
-    setFeedbackMessage(null)
-    const res = await saveEmailConfig({
-      subject: config.subject,
-      companyHeader: config.companyHeader,
-      companySubtitle: config.companySubtitle,
-      introMessage: config.introMessage,
-      footerNote: config.footerNote,
-      companyFooter: config.companyFooter,
-    })
-
-    if (res.success && res.config) {
-      setConfig(res.config)
-      setFeedbackMessage({
-        text: 'Plantilla de correo guardada y actualizada exitosamente',
-        type: 'success',
-      })
-    } else {
-      setFeedbackMessage({
-        text: res.error || 'Error al guardar la plantilla',
-        type: 'error',
-      })
-    }
+    const nextPayload = patch ? { ...config, ...patch } : config
+    const res = await saveEmailConfig(nextPayload)
     setIsSavingConfig(false)
-  }
 
-  // Restablecer valores de plantilla por defecto
-  function handleResetTemplate() {
-    setConfig((prev) => ({
-      ...prev,
-      subject: DEFAULT_EMAIL_CONFIG.subject,
-      companyHeader: DEFAULT_EMAIL_CONFIG.companyHeader,
-      companySubtitle: DEFAULT_EMAIL_CONFIG.companySubtitle,
-      introMessage: DEFAULT_EMAIL_CONFIG.introMessage,
-      footerNote: DEFAULT_EMAIL_CONFIG.footerNote,
-      companyFooter: DEFAULT_EMAIL_CONFIG.companyFooter,
-    }))
-    setFeedbackMessage({
-      text: 'Se han cargado los textos por defecto. Presiona "Guardar Plantilla" para confirmar los cambios.',
-      type: 'success',
-    })
-  }
-
-  // Alternar interruptor de modo test
-  async function handleToggleTestMode() {
-    const nextVal = !config.isTestMode
-    setConfig((prev) => ({ ...prev, isTestMode: nextVal }))
-    const res = await saveEmailConfig({ isTestMode: nextVal })
-
-    if (res.success && res.config) {
-      setConfig(res.config)
-      setFeedbackMessage({
-        text: nextVal
-          ? 'Modo de Prueba activado: todos los correos se enviarán a la casilla de pruebas interna.'
-          : 'Modo Clientes Reales activado: los correos se enviarán directamente a la dirección de cada arrendatario.',
-        type: 'success',
-      })
-    } else {
-      setConfig((prev) => ({ ...prev, isTestMode: !nextVal }))
-      setFeedbackMessage({ text: res.error || 'Error al cambiar modo', type: 'error' })
+    if (!res.success || !res.config) {
+      showMessage(res.error || 'Error al guardar la configuración', 'error')
+      return
     }
+
+    setConfig(res.config)
+    showMessage('Configuración de notificaciones guardada')
   }
 
-  // Guardar casilla de prueba
-  async function handleSaveTestEmail() {
-    setIsSavingTestEmail(true)
-    setFeedbackMessage(null)
-    const res = await saveEmailConfig({ testEmail: config.testEmail })
-    if (res.success && res.config) {
-      setConfig(res.config)
-      setFeedbackMessage({
-        text: `Casilla de pruebas actualizada a: ${config.testEmail}`,
-        type: 'success',
-      })
-    } else {
-      setFeedbackMessage({ text: res.error || 'Error al guardar casilla de prueba', type: 'error' })
-    }
-    setIsSavingTestEmail(false)
-  }
-
-  // Enviar correo de prueba
   async function handleSendTestEmail() {
+    const target = config.testEmail?.trim() || 'administracion@sunrisechile.cl'
     setIsSendingTest(true)
-    setFeedbackMessage(null)
-    const res = await sendTestEmailAction(config.testEmail)
-    if (res.success) {
-      setFeedbackMessage({ text: res.message, type: 'success' })
-    } else {
-      setFeedbackMessage({ text: res.error || 'Error al enviar prueba', type: 'error' })
-    }
+    const siteOrigin = typeof window !== 'undefined' ? window.location.origin : undefined
+    const res = await sendTestEmailAction(target, {
+      templateType: templateKind,
+      managementCompanyId: previewManagement.id !== 'default-fallback' ? previewManagement.id : null,
+      siteOrigin,
+    })
     setIsSendingTest(false)
+
+    if (res?.error) {
+      showMessage(res.error, 'error')
+    } else {
+      showMessage(res?.message || `Correo de prueba enviado a ${target}`)
+    }
   }
+
+  function copyVar(tag: string) {
+    if (navigator?.clipboard) {
+      navigator.clipboard.writeText(tag)
+      setCopiedVar(tag)
+      setTimeout(() => setCopiedVar(null), 1500)
+    }
+  }
+
+  const totalWithEmail = useMemo(
+    () => contracts.filter((c) => Boolean(c.tenantEmail?.trim())).length,
+    [contracts]
+  )
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
-      {/* ENCABEZADO Y TÍTULO */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-card border border-border p-6 rounded-3xl shadow-sm">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-2xl bg-primary/10 text-primary">
-              <Mail className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
-                Correos y Notificaciones
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                Configuración dinámica de plantillas, directorio de arrendatarios y control de envíos
-              </p>
-            </div>
+    <div className="space-y-6">
+      {/* ============================================================ */}
+      {/* 1. CABECERA UNIFICADA DE NOTIFICACIONES */}
+      {/* ============================================================ */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Mail className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
+              Notificaciones
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              Centro unificado de correos para Vouchers y Reajustes, empresas administradoras y asignación de arriendos.
+            </p>
           </div>
         </div>
 
-        {/* SWITCH Y BADGE DE MODO DE ENVÍO */}
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleToggleTestMode}
-            className={`flex items-center gap-2.5 px-4 py-2 rounded-2xl border transition-all cursor-pointer ${
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border ${
               config.isTestMode
-                ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20'
-                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20'
+                ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
             }`}
-            title="Haga clic para alternar entre Modo de Prueba y Modo Clientes Reales"
           >
             {config.isTestMode ? (
               <>
-                <ToggleLeft className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <div className="text-left text-xs font-bold leading-tight">
-                  <div className="flex items-center gap-1">
-                    <span>Modo de Prueba (Test)</span>
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                  </div>
-                  <span className="block text-[10px] text-amber-700/80 dark:text-amber-400/80 font-normal">
-                    Destino: {config.testEmail}
-                  </span>
-                </div>
+                <FlaskConical className="w-3.5 h-3.5" />
+                <span>Modo Prueba ({config.testEmail})</span>
               </>
             ) : (
               <>
-                <ToggleRight className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <div className="text-left text-xs font-bold leading-tight">
-                  <div className="flex items-center gap-1">
-                    <span>Modo Clientes Reales</span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  </div>
-                  <span className="block text-[10px] text-emerald-700/80 dark:text-emerald-400/80 font-normal">
-                    Envíos directos a arrendatarios
-                  </span>
-                </div>
+                <Rocket className="w-3.5 h-3.5" />
+                <span>Modo Producción (Arrendatarios)</span>
               </>
             )}
-          </button>
+          </span>
+
+          <Link
+            href="/admin/vouchers"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-card border border-border hover:bg-muted text-foreground transition-colors"
+          >
+            <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
+            <span>Ir a Vouchers</span>
+            <ExternalLink className="w-3 h-3 text-muted-foreground" />
+          </Link>
+
+          <Link
+            href="/admin/reajustes"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-card border border-border hover:bg-muted text-foreground transition-colors"
+          >
+            <TrendingUp className="w-3.5 h-3.5 text-muted-foreground" />
+            <span>Ir a Reajustes</span>
+            <ExternalLink className="w-3 h-3 text-muted-foreground" />
+          </Link>
         </div>
       </div>
 
-      {feedbackMessage && (
+      {/* Feedback Banner */}
+      {feedback && (
         <div
-          className={`p-4 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
-            feedbackMessage.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-              : 'bg-destructive/10 border-destructive/30 text-destructive'
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs font-semibold ${
+            feedback.type === 'error'
+              ? 'bg-destructive/10 border-destructive/30 text-destructive'
+              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
           }`}
         >
           <div className="flex items-center gap-2">
-            {feedbackMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            {feedback.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-destructive shrink-0" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
             )}
-            <span>{feedbackMessage.text}</span>
+            <span>{feedback.text}</span>
           </div>
-          <button onClick={() => setFeedbackMessage(null)} className="cursor-pointer text-muted-foreground hover:text-foreground">
-            &times;
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
-      {/* TARJETAS DE MÉTRICAS */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="bg-card border border-border p-4 rounded-2xl shadow-2xs">
-          <span className="text-[11px] font-bold text-muted-foreground uppercase block mb-1">Total Arriendos</span>
-          <span className="text-2xl font-black text-foreground">{stats.total}</span>
-        </div>
-
-        <div className="bg-card border border-border p-4 rounded-2xl shadow-2xs">
-          <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase block mb-1">Con Correo</span>
-          <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{stats.withEmail}</span>
-            <span className="text-xs text-muted-foreground font-semibold">({stats.percentage}%)</span>
-          </div>
-        </div>
-
-        <div className="bg-card border border-border p-4 rounded-2xl shadow-2xs">
-          <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase block mb-1">Sin Correo</span>
-          <span className="text-2xl font-black text-amber-600 dark:text-amber-400">{stats.withoutEmail}</span>
-        </div>
-
-        <div className="bg-card border border-border p-4 rounded-2xl shadow-2xs flex flex-col justify-between">
-          <span className="text-[11px] font-bold text-muted-foreground uppercase block mb-1">Modo de Envío</span>
-          <div className="flex items-center justify-between">
-            <span
-              className={`text-xs font-black px-2.5 py-1 rounded-lg inline-block ${
-                config.isTestMode
-                  ? 'text-amber-700 bg-amber-500/10 dark:text-amber-400'
-                  : 'text-emerald-700 bg-emerald-500/10 dark:text-emerald-400'
+      {/* ============================================================ */}
+      {/* 2. PESTAÑAS PRINCIPALES */}
+      {/* ============================================================ */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+        {(
+          [
+            {
+              id: 'administraciones',
+              label: 'Administraciones',
+              icon: Briefcase,
+              badge: String(managementCompanies.length),
+            },
+            {
+              id: 'directorio',
+              label: 'Asignación y Directorio',
+              icon: Users,
+              badge:
+                assignmentCounts.unassigned > 0
+                  ? `${assignmentCounts.unassigned} sin asignar`
+                  : `${contracts.length}`,
+            },
+            {
+              id: 'plantillas',
+              label: 'Plantillas (Vouchers y Reajustes)',
+              icon: FileText,
+              badge: '2',
+            },
+            {
+              id: 'configuracion',
+              label: 'Modo de Envío',
+              icon: ShieldCheck,
+              badge: config.isTestMode ? 'Prueba' : 'Prod',
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon
+          const isActive = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                isActive
+                  ? 'bg-foreground text-background shadow-xs'
+                  : 'bg-card border border-border text-muted-foreground hover:text-foreground'
               }`}
             >
-              {config.isTestMode ? '🧪 Modo Test' : '🚀 Clientes Reales'}
-            </span>
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                  isActive ? 'bg-background/20 text-background' : 'bg-muted text-foreground'
+                }`}
+              >
+                {tab.badge}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* ============================================================ */}
+      {/* TAB 1: ADMINISTRACIONES (EMPRESAS ADMINISTRADORAS) */}
+      {/* ============================================================ */}
+      {activeTab === 'administraciones' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-black text-foreground">
+                Empresas Administradoras (NyS, Sunrise, Candy...)
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Define el logo, nombre, RUT y datos de contacto que aparecerán en el encabezado y pie de los correos (Vouchers y Reajustes) y en los recibos PDF.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={handleToggleTestMode}
-              className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+              onClick={openCreateMgmtModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs cursor-pointer shrink-0"
             >
-              Cambiar
+              <Plus className="w-4 h-4" />
+              <span>Nueva Administración</span>
             </button>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {managementCompanies.map((m) => {
+              const count = assignmentCounts.counts.get(m.id) || 0
+              return (
+                <div
+                  key={m.id}
+                  className={`bg-card border rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-2xs transition-all ${
+                    m.isDefault ? 'border-primary/40 ring-1 ring-primary/15' : 'border-border'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-xl border border-border bg-white flex items-center justify-center overflow-hidden shrink-0 p-1.5">
+                          {m.logoUrl ? (
+                            <img
+                              src={m.logoUrl}
+                              alt={m.name}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <Building className="w-5 h-5 text-zinc-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="font-black text-sm text-foreground leading-snug truncate">
+                            {m.name}
+                          </h3>
+                          <span className="text-[11px] font-mono text-muted-foreground block">
+                            {m.rut ? `RUT: ${m.rut}` : 'Sin RUT registrado'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {m.isDefault && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/25 shrink-0">
+                          <Star className="w-2.5 h-2.5 fill-current" />
+                          <span>Base</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Bloque de contacto */}
+                    <div className="p-3 rounded-xl bg-muted/30 border border-border/70 space-y-1.5 text-xs">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Contacto visible en correos y recibos
+                      </div>
+                      <div className="flex items-center gap-2 text-foreground">
+                        <Mail className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                        <span className="truncate font-medium">
+                          {m.email || <span className="text-muted-foreground italic">Sin correo</span>}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 text-foreground">
+                        <Phone className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                        <span className="font-medium">
+                          {m.phone || <span className="text-muted-foreground italic">Sin celular</span>}
+                        </span>
+                      </div>
+                      {m.address && (
+                        <div className="text-[11px] text-muted-foreground pt-0.5 truncate">
+                          {m.address}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterMgmtId(m.id)
+                        setActiveTab('directorio')
+                      }}
+                      className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                    >
+                      {count} arriendo(s) asignado(s)
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      {!m.isDefault && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetDefaultMgmt(m.id, m.name)}
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-amber-600 hover:bg-amber-500/10 transition-colors cursor-pointer"
+                          title="Marcar como administración predeterminada"
+                        >
+                          <Star className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditMgmtModal(m)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-background border border-border hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Editar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMgmt(m)}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+                        title="Eliminar administración"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* PESTAÑAS (TABS) */}
-      <div className="flex items-center gap-1.5 border-b border-border pb-1 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveTab('directorio')}
-          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'directorio'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          }`}
-        >
-          <User className="w-3.5 h-3.5" />
-          <span>Directorio de Arrendatarios</span>
-          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-background/20 font-mono">
-            {stats.total}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('plantillas')}
-          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'plantillas'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          }`}
-        >
-          <FileText className="w-3.5 h-3.5" />
-          <span>Plantillas de Correo (Edición Dinámica)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('configuracion')}
-          className={`px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'configuracion'
-              ? 'bg-primary text-primary-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-          }`}
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>Configuración & Modo de Envío</span>
-        </button>
-      </div>
-
-      {/* CONTENIDO TAB 1: DIRECTORIO DE ARRENDATARIOS */}
+      {/* ============================================================ */}
+      {/* TAB 2: ASIGNACIÓN DE ADMINISTRACIÓN Y DIRECTORIO */}
+      {/* ============================================================ */}
       {activeTab === 'directorio' && (
         <div className="space-y-4">
-          {/* BARRA DE BÚSQUEDA Y FILTROS RÁPIDOS */}
-          <div className="bg-card border border-border p-4 rounded-2xl shadow-2xs space-y-3">
-            <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
-              {/* Buscador */}
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Buscar arrendatario, RUT, edificio, N° unidad, correo o empresa..."
-                  className="w-full pl-10 pr-4 py-2 text-xs bg-background border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-                {searchTerm && (
-                  <button
-                    onClick={() => setSearchTerm('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    &times;
-                  </button>
-                )}
-              </div>
-
-              {/* Botones de filtro rápido */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setFilterType('todos')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    filterType === 'todos'
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-muted text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Todos ({stats.total})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setFilterType('sin_correo')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    filterType === 'sin_correo'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
-                  }`}
-                >
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  <span>Sin Correo ({stats.withoutEmail})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setFilterType('con_correo')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    filterType === 'con_correo'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Con Correo ({stats.withEmail})</span>
-                </button>
-              </div>
+          {/* Resumen compacto */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-card border border-border rounded-2xl p-3.5">
+              <span className="text-[11px] text-muted-foreground font-semibold block">Total Arriendos</span>
+              <strong className="text-xl font-black text-foreground tabular-nums">{contracts.length}</strong>
+            </div>
+            <div className="bg-card border border-border rounded-2xl p-3.5">
+              <span className="text-[11px] text-muted-foreground font-semibold block">Con Administración</span>
+              <strong className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {contracts.length - assignmentCounts.unassigned}
+              </strong>
+            </div>
+            <div className="bg-card border border-border rounded-2xl p-3.5">
+              <span className="text-[11px] text-muted-foreground font-semibold block">Sin Asignar</span>
+              <strong className="text-xl font-black text-amber-600 dark:text-amber-400 tabular-nums">
+                {assignmentCounts.unassigned}
+              </strong>
+            </div>
+            <div className="bg-card border border-border rounded-2xl p-3.5">
+              <span className="text-[11px] text-muted-foreground font-semibold block">Con Correo Válido</span>
+              <strong className="text-xl font-black text-foreground tabular-nums">
+                {totalWithEmail} / {contracts.length}
+              </strong>
             </div>
           </div>
 
-          {/* TABLA DE ARRENDATARIOS */}
-          <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
+          {/* Filtros */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar propiedad, arrendatario, correo..."
+                className="w-full py-2 pl-9 pr-3 text-xs bg-card border border-border rounded-xl text-foreground"
+              />
+            </div>
+
+            <select
+              value={filterMgmtId}
+              onChange={(e) => {
+                setFilterMgmtId(e.target.value)
+                setSelectedContractIds(new Set())
+              }}
+              className="py-2 px-3 text-xs bg-card border border-border rounded-xl text-foreground font-semibold cursor-pointer"
+            >
+              <option value="TODAS">Todas las Administraciones</option>
+              <option value="SIN_ASIGNAR">Sin asignar ({assignmentCounts.unassigned})</option>
+              {managementCompanies.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({assignmentCounts.counts.get(m.id) || 0})
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterBuilding}
+              onChange={(e) => {
+                setFilterBuilding(e.target.value)
+                setSelectedContractIds(new Set())
+              }}
+              className="py-2 px-3 text-xs bg-card border border-border rounded-xl text-foreground cursor-pointer"
+            >
+              <option value="TODOS">Todos los Edificios</option>
+              {buildings.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterEmailStatus}
+              onChange={(e) => setFilterEmailStatus(e.target.value as 'todos' | 'con_correo' | 'sin_correo')}
+              className="py-2 px-3 text-xs bg-card border border-border rounded-xl text-foreground cursor-pointer"
+            >
+              <option value="todos">Todos los correos</option>
+              <option value="con_correo">Solo con correo</option>
+              <option value="sin_correo">Sin correo registrado</option>
+            </select>
+          </div>
+
+          {/* Barra de asignación masiva */}
+          {selectedContractIds.size > 0 && (
+            <div className="p-3.5 rounded-2xl bg-primary/10 border border-primary/30 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-bold text-foreground">
+                {selectedContractIds.size} arriendo(s) seleccionado(s)
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={bulkTargetMgmtId}
+                  onChange={(e) => setBulkTargetMgmtId(e.target.value)}
+                  className="py-1.5 px-3 text-xs font-semibold bg-background border border-border rounded-xl text-foreground cursor-pointer"
+                >
+                  {managementCompanies.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                  <option value="__CLEAR__">Quitar asignación</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={isBulkAssigning}
+                  onClick={handleBulkAssign}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isBulkAssigning ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>Asignar seleccionados</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedContractIds(new Set())}
+                  className="text-xs font-semibold text-muted-foreground hover:text-foreground px-2 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Tabla */}
+          <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-muted/70 text-muted-foreground uppercase text-[10px] font-black tracking-wider border-b border-border">
+                <thead className="bg-muted/35 text-muted-foreground uppercase tracking-wider text-[10px] font-bold border-b border-border">
                   <tr>
-                    <th className="py-3 px-4">Arrendatario / RUT</th>
-                    <th className="py-3 px-4">Propiedad</th>
-                    <th className="py-3 px-4">Empresa</th>
-                    <th className="py-3 px-4">Teléfono</th>
-                    <th className="py-3 px-4">Correo Electrónico (Edición Inmediata)</th>
-                    <th className="py-3 px-4 text-center">Estado</th>
-                    <th className="py-3 px-4 text-right">Acciones</th>
+                    <th className="py-3 px-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filteredContracts.length > 0 &&
+                          filteredContracts.every((c) => selectedContractIds.has(c.id))
+                        }
+                        onChange={toggleSelectAllFiltered}
+                        className="w-4 h-4 rounded border-border text-primary cursor-pointer"
+                      />
+                    </th>
+                    <th className="py-3 px-3">Propiedad / Propietario</th>
+                    <th className="py-3 px-3">Arrendatario</th>
+                    <th className="py-3 px-3">Empresa Administradora</th>
+                    <th className="py-3 px-3">Correo y Teléfono</th>
+                    <th className="py-3 px-3 text-right">Contacto</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {filteredContracts.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-muted-foreground">
-                        No se encontraron arrendatarios con los filtros aplicados.
+                      <td colSpan={6} className="py-10 text-center text-muted-foreground">
+                        No hay arriendos que coincidan con el filtro.
                       </td>
                     </tr>
                   ) : (
                     filteredContracts.map((c) => {
-                      const isEditing = editingId === c.id
-                      const hasEmail = Boolean(c.tenantEmail && c.tenantEmail.trim() !== '')
-
+                      const isEditing = editingContactId === c.id
                       return (
-                        <tr key={c.id} className="hover:bg-muted/40 transition-colors">
-                          {/* Arrendatario */}
-                          <td className="py-3 px-4">
-                            <div className="font-bold text-foreground text-xs">{c.tenantName}</div>
-                            <div className="text-[11px] text-muted-foreground font-mono">{c.tenantRut || 'Sin RUT'}</div>
+                        <tr key={c.id} className="hover:bg-muted/15 transition-colors">
+                          <td className="py-3 px-3 text-center">
+                            <input
+                              type="checkbox"
+                              checked={selectedContractIds.has(c.id)}
+                              onChange={() => toggleSelectContract(c.id)}
+                              className="w-4 h-4 rounded border-border text-primary cursor-pointer"
+                            />
                           </td>
-
-                          {/* Propiedad */}
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-foreground">
-                              {c.building} - {c.unitNumber}
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-foreground">
+                              {c.building}
+                              {c.unitNumber ? ` — ${c.unitNumber}` : ''}
                             </div>
-                            <div className="text-[10px] text-muted-foreground">{c.propertyType}</div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Dueño: {c.company?.name || 'Sin asignar'} · {c.status}
+                            </div>
                           </td>
-
-                          {/* Empresa */}
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 rounded bg-muted text-[11px] font-bold text-foreground">
-                              {c.company?.code || 'S/E'}
-                            </span>
-                          </td>
-
-                          {/* Teléfono */}
-                          <td className="py-3 px-4 text-muted-foreground font-mono">
-                            {isEditing ? (
-                              <input
-                                type="text"
-                                value={editPhone}
-                                onChange={(e) => setEditPhone(e.target.value)}
-                                placeholder="+56 9..."
-                                className="w-28 px-2 py-1 bg-background border border-border rounded-lg text-xs"
-                              />
-                            ) : (
-                              c.tenantPhone || '-'
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-foreground">{c.tenantName}</div>
+                            {c.tenantRut && (
+                              <div className="text-[11px] font-mono text-muted-foreground">
+                                {c.tenantRut}
+                              </div>
                             )}
                           </td>
-
-                          {/* Correo Electrónico (Inline Edit) */}
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3">
+                            <select
+                              value={c.managementCompanyId || ''}
+                              disabled={assigningRowId === c.id}
+                              onChange={(e) => handleAssignRow(c.id, e.target.value)}
+                              className={`py-1.5 px-2.5 text-[11px] font-bold rounded-lg border cursor-pointer disabled:opacity-50 ${
+                                c.managementCompanyId
+                                  ? 'bg-background border-border text-foreground'
+                                  : 'bg-amber-500/5 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              <option value="">Sin asignar (usa {defaultManagement.name.split(' ')[0]})</option>
+                              {managementCompanies.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-3 px-3">
                             {isEditing ? (
-                              <div className="flex items-center gap-1.5">
+                              <div className="space-y-1.5 min-w-[200px]">
                                 <input
                                   type="email"
                                   value={editEmail}
                                   onChange={(e) => setEditEmail(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') saveContact(c.id)
-                                    if (e.key === 'Escape') cancelEditing()
-                                  }}
-                                  autoFocus
-                                  placeholder="arrendatario@correo.com"
-                                  className="w-64 px-2.5 py-1.5 bg-background border border-primary rounded-xl text-xs font-mono text-foreground focus:outline-none shadow-2xs"
+                                  placeholder="correo@ejemplo.cl"
+                                  className="w-full py-1 px-2 text-xs bg-background border border-border rounded-lg text-foreground"
+                                />
+                                <input
+                                  type="text"
+                                  value={editPhone}
+                                  onChange={(e) => setEditPhone(e.target.value)}
+                                  placeholder="+56 9 ..."
+                                  className="w-full py-1 px-2 text-xs bg-background border border-border rounded-lg text-foreground"
                                 />
                               </div>
-                            ) : hasEmail ? (
-                              <span
-                                onClick={() => startEditing(c)}
-                                className="font-mono text-foreground font-medium hover:text-primary hover:underline cursor-pointer flex items-center gap-1.5 group"
-                                title="Haga clic para editar correo"
-                              >
-                                <span>{c.tenantEmail}</span>
-                                <Edit2 className="w-3 h-3 opacity-0 group-hover:opacity-100 text-muted-foreground" />
-                              </span>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => startEditing(c)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-dashed border-amber-500/50 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 text-[11px] font-bold transition-all cursor-pointer"
-                                title="Haga clic para ingresar el correo de este arrendatario"
-                              >
-                                <span>+ Agregar correo</span>
-                              </button>
+                              <div className="space-y-0.5">
+                                <div
+                                  className={
+                                    c.tenantEmail
+                                      ? 'font-medium text-foreground'
+                                      : 'text-amber-600 dark:text-amber-400 italic'
+                                  }
+                                >
+                                  {c.tenantEmail || 'Sin correo'}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground">
+                                  {c.tenantPhone || 'Sin teléfono'}
+                                </div>
+                              </div>
                             )}
                           </td>
-
-                          {/* Estado */}
-                          <td className="py-3 px-4 text-center">
-                            {hasEmail ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-bold">
-                                <Check className="w-3 h-3" />
-                                <span>Listo</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 text-[10px] font-bold">
-                                <span>Falta</span>
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Acciones */}
-                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <td className="py-3 px-3 text-right">
                             {isEditing ? (
-                              <div className="flex items-center justify-end gap-1.5">
+                              <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
-                                  onClick={() => saveContact(c.id)}
                                   disabled={isSavingContact}
-                                  className="p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
-                                  title="Guardar cambios"
+                                  onClick={() => handleSaveTenantContact(c.id)}
+                                  className="p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
+                                  title="Guardar"
                                 >
-                                  {isSavingContact ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                  {isSavingContact ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5" />
+                                  )}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={cancelEditing}
-                                  disabled={isSavingContact}
-                                  className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                                  onClick={() => setEditingContactId(null)}
+                                  className="p-1.5 rounded-lg bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
                                   title="Cancelar"
                                 >
                                   <X className="w-3.5 h-3.5" />
@@ -670,8 +1136,12 @@ export function CorreosManager({ initialContracts, initialConfig }: CorreosManag
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => startEditing(c)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                                onClick={() => {
+                                  setEditingContactId(c.id)
+                                  setEditEmail(c.tenantEmail || '')
+                                  setEditPhone(c.tenantPhone || '')
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-background border border-border hover:bg-muted text-[11px] font-semibold text-foreground cursor-pointer"
                               >
                                 <Edit2 className="w-3 h-3" />
                                 <span>Editar</span>
@@ -689,393 +1159,526 @@ export function CorreosManager({ initialContracts, initialConfig }: CorreosManag
         </div>
       )}
 
-      {/* CONTENIDO TAB 2: PLANTILLAS DE CORREO (EDITOR DINÁMICO + VISTA PREVIA) */}
+      {/* ============================================================ */}
+      {/* TAB 3: PLANTILLAS UNIFICADAS (VOUCHERS + REAJUSTES) */}
+      {/* ============================================================ */}
       {activeTab === 'plantillas' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* COLUMNA IZQUIERDA: FORMULARIO DE EDICIÓN DINÁMICA */}
-          <div className="lg:col-span-6 space-y-4">
-            <div className="bg-card border border-border rounded-3xl p-6 shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-xl bg-primary/10 text-primary">
-                    <Edit2 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-foreground">Editor de Plantilla Oficial</h3>
-                    <p className="text-[11px] text-muted-foreground">Personaliza los textos que reciben los arrendatarios</p>
-                  </div>
-                </div>
+        <div className="space-y-5">
+          {/* Selector interno: Vouchers vs Reajustes */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-2xl bg-card border border-border p-1">
+              <button
+                type="button"
+                onClick={() => setTemplateKind('voucher')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  templateKind === 'voucher'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Correo de Vouchers / Recibos</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTemplateKind('reajuste')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  templateKind === 'reajuste'
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>Correo de Reajustes</span>
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={handleResetTemplate}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer px-2 py-1 rounded-lg hover:bg-muted transition-colors"
-                  title="Restablecer textos por defecto"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Restablecer</span>
-                </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setConfig(DEFAULT_EMAIL_CONFIG)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-card border border-border text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Restaurar textos</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSavingConfig}
+                onClick={() => handleSaveConfig()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {isSavingConfig ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>Guardar Plantillas</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Editor de textos */}
+            <div className="lg:col-span-5 bg-card border border-border rounded-2xl p-5 space-y-4">
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
+                  {templateKind === 'voucher'
+                    ? 'Textos del Correo de Vouchers'
+                    : 'Textos del Correo de Reajustes'}
+                </h3>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  El encabezado, logo, RUT y bloque de contacto se completan automáticamente según la Administración asignada al arriendo.
+                </p>
               </div>
 
-              {/* Variables dinámicas para copiar o insertar */}
-              <div className="space-y-1.5 bg-muted/40 p-3 rounded-2xl border border-border">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-foreground flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-primary" />
-                    <span>Variables Dinámicas Disponibles (haz clic para copiar):</span>
-                  </span>
-                  {copiedVar && (
-                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                      ¡{copiedVar} copiado!
-                    </span>
-                  )}
-                </div>
+              {/* Variables copiables */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Variables disponibles (clic para copiar)
+                </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {availableVariables.map((v) => (
+                  {(templateKind === 'voucher' ? VOUCHER_VARS : REAJUSTE_VARS).map((v) => (
                     <button
                       key={v.tag}
                       type="button"
-                      onClick={() => copyVariableToClipboard(v.tag)}
-                      className="px-2 py-1 rounded-lg bg-background border border-border hover:border-primary text-foreground font-mono text-[10px] font-bold cursor-pointer transition-all flex items-center gap-1 group"
-                      title={`Copiar variable: ${v.label}`}
+                      onClick={() => copyVar(v.tag)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-muted/60 hover:bg-primary/10 border border-border text-[10px] font-mono font-bold text-foreground cursor-pointer"
+                      title={`Copiar ${v.tag}`}
                     >
                       <span>{v.tag}</span>
-                      <Copy className="w-2.5 h-2.5 opacity-40 group-hover:opacity-100 text-primary" />
+                      {copiedVar === v.tag ? (
+                        <Check className="w-2.5 h-2.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-2.5 h-2.5 text-muted-foreground" />
+                      )}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Asunto del Correo */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground flex items-center justify-between">
-                  <span>Asunto del Correo:</span>
-                  <span className="text-[10px] text-muted-foreground font-normal">Soporta variables</span>
-                </label>
-                <input
-                  type="text"
-                  value={config.subject}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, subject: e.target.value }))}
-                  placeholder="Comprobante de Pago Arriendo Nº {RECIBO} - {EDIFICIO} {UNIDAD}"
-                  className="w-full px-3.5 py-2.5 text-xs bg-background border border-border rounded-xl text-foreground font-medium focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              {/* Encabezado y Subtítulo de la Empresa */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground block">
-                    Nombre Empresa (Cabecera):
-                  </label>
-                  <input
-                    type="text"
-                    value={config.companyHeader}
-                    onChange={(e) => setConfig((prev) => ({ ...prev, companyHeader: e.target.value }))}
-                    placeholder="NyS Negocios y Soluciones Inmobiliarias"
-                    className="w-full px-3.5 py-2 text-xs bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                  />
+              {templateKind === 'voucher' ? (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Asunto</label>
+                    <input
+                      type="text"
+                      value={config.subject}
+                      onChange={(e) => setConfig({ ...config, subject: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Subtítulo del encabezado</label>
+                    <input
+                      type="text"
+                      value={config.companySubtitle}
+                      onChange={(e) => setConfig({ ...config, companySubtitle: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Mensaje introductorio</label>
+                    <textarea
+                      rows={4}
+                      value={config.introMessage}
+                      onChange={(e) => setConfig({ ...config, introMessage: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Nota al pie</label>
+                    <textarea
+                      rows={2}
+                      value={config.footerNote}
+                      onChange={(e) => setConfig({ ...config, footerNote: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
                 </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-foreground block">
-                    Subtítulo / Bajada:
-                  </label>
-                  <input
-                    type="text"
-                    value={config.companySubtitle}
-                    onChange={(e) => setConfig((prev) => ({ ...prev, companySubtitle: e.target.value }))}
-                    placeholder="Comprobante Oficial de Pago de Arriendo"
-                    className="w-full px-3.5 py-2 text-xs bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                  />
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Asunto</label>
+                    <input
+                      type="text"
+                      value={config.reajusteSubject}
+                      onChange={(e) => setConfig({ ...config, reajusteSubject: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Subtítulo del encabezado</label>
+                    <input
+                      type="text"
+                      value={config.reajusteSubtitle}
+                      onChange={(e) => setConfig({ ...config, reajusteSubtitle: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">
+                      Mensaje (Tasa completa)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={config.reajusteIntro}
+                      onChange={(e) => setConfig({ ...config, reajusteIntro: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">
+                      Mensaje (Tasa proporcional &gt;2 y &lt;6 meses)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={config.reajusteProportionalIntro}
+                      onChange={(e) =>
+                        setConfig({ ...config, reajusteProportionalIntro: e.target.value })
+                      }
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Nota al pie</label>
+                    <textarea
+                      rows={2}
+                      value={config.reajusteFooterNote}
+                      onChange={(e) => setConfig({ ...config, reajusteFooterNote: e.target.value })}
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
                 </div>
-              </div>
-
-              {/* Mensaje Introductorio */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground flex items-center justify-between">
-                  <span>Mensaje Introductorio / Saludo:</span>
-                  <span className="text-[10px] text-muted-foreground font-normal">Soporta saltos de línea</span>
-                </label>
-                <textarea
-                  rows={4}
-                  value={config.introMessage}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, introMessage: e.target.value }))}
-                  placeholder="Estimado(a) {ARRENDATARIO},\n\nConfirmamos la recepción de tu pago..."
-                  className="w-full px-3.5 py-2.5 text-xs bg-background border border-border rounded-xl text-foreground leading-relaxed focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              {/* Nota al pie del recibo */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground block">
-                  Nota al Pie del Recibo (Aclaración de adjunto):
-                </label>
-                <input
-                  type="text"
-                  value={config.footerNote}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, footerNote: e.target.value }))}
-                  placeholder="Se adjunta a este correo el Recibo Oficial de Arriendo timbrado con PAGADO..."
-                  className="w-full px-3.5 py-2 text-xs bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              {/* Firma Corporativa */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground block">
-                  Firma y Contacto Corporativo (Pie de página):
-                </label>
-                <textarea
-                  rows={2}
-                  value={config.companyFooter}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, companyFooter: e.target.value }))}
-                  placeholder="NyS Negocios y Soluciones Inmobiliarias / Administración Sunrise..."
-                  className="w-full px-3.5 py-2 text-xs bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              {/* Botón Guardar */}
-              <div className="pt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleSaveTemplate}
-                  disabled={isSavingConfig}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-60"
-                >
-                  {isSavingConfig ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Guardando Cambios...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save className="w-4 h-4" />
-                      <span>Guardar Plantilla Oficial</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              )}
             </div>
-          </div>
 
-          {/* COLUMNA DERECHA: VISTA PREVIA EN VIVO */}
-          <div className="lg:col-span-6 space-y-4">
-            <div className="bg-card border border-border rounded-3xl p-6 shadow-sm space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-primary" />
-                  <span>Vista Previa en Tiempo Real</span>
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-mono">
-                  Se actualiza al escribir
-                </span>
+            {/* Vista previa en vivo por Administración */}
+            <div className="lg:col-span-7 bg-card border border-border rounded-2xl overflow-hidden flex flex-col">
+              <div className="px-4 py-3 border-b border-border bg-muted/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-muted-foreground">Previsualizar como:</span>
+                  <select
+                    value={previewMgmtId}
+                    onChange={(e) => setPreviewMgmtId(e.target.value)}
+                    className="py-1.5 px-2.5 text-xs font-bold bg-background border border-border rounded-xl text-foreground cursor-pointer"
+                  >
+                    {managementCompanies.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {templateKind === 'reajuste' && (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={previewReajusteProportional}
+                        onChange={(e) => setPreviewReajusteProportional(e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-border text-primary cursor-pointer"
+                      />
+                      <span>Ejemplo proporcional</span>
+                    </label>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isSendingTest}
+                    onClick={handleSendTestEmail}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {isSendingTest ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>Enviar prueba</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Tarjeta simulada de correo recibido */}
-              <div className="border border-border rounded-2xl overflow-hidden bg-white text-zinc-950 font-sans shadow-md">
-                {/* Cabecera del Cliente de Correo */}
-                <div className="bg-zinc-100 border-b border-zinc-200 px-4 py-2.5 text-[11px] text-zinc-600 space-y-1">
-                  <div>
-                    <strong className="text-zinc-800">De:</strong> NyS Notificaciones &lt;administracion@sunrisechile.cl&gt;
-                  </div>
-                  <div>
-                    <strong className="text-zinc-800">Para:</strong> Inés Urrutia Pinto &lt;ines.urrutia@ejemplo.cl&gt;
-                  </div>
-                  <div>
-                    <strong className="text-zinc-800">Asunto:</strong>{' '}
-                    <span className="text-zinc-900 font-bold">{samplePreview.subject}</span>
-                  </div>
-                </div>
+              <div className="px-4 py-2 bg-background border-b border-border text-xs">
+                <span className="text-muted-foreground font-semibold mr-2">Asunto:</span>
+                <strong className="text-foreground">{liveEmailPreview.subject}</strong>
+              </div>
 
-                {/* Encabezado Corporativo */}
-                <div className="bg-zinc-950 text-white p-6">
-                  <h4 className="text-base font-black tracking-tight m-0 text-white">
-                    {config.companyHeader || 'NyS Negocios y Soluciones Inmobiliarias'}
-                  </h4>
-                  <p className="text-xs text-zinc-400 mt-1 m-0">
-                    {config.companySubtitle || 'Comprobante Oficial de Pago de Arriendo'}
-                  </p>
-                </div>
-
-                {/* Cuerpo del Mensaje */}
-                <div className="p-6 space-y-4 text-xs">
-                  <p className="text-zinc-800 leading-relaxed whitespace-pre-line m-0">
-                    {samplePreview.intro}
-                  </p>
-
-                  <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 space-y-2 text-xs">
-                    <div className="flex justify-between border-b border-zinc-200 pb-1.5">
-                      <span className="text-zinc-500 font-semibold">N° de Recibo:</span>
-                      <span className="font-bold text-zinc-900">#540</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-200 pb-1.5">
-                      <span className="text-zinc-500 font-semibold">Propiedad:</span>
-                      <span className="font-bold text-zinc-900">LIBERTADOR - D-201</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-200 pb-1.5">
-                      <span className="text-zinc-500 font-semibold">Periodo:</span>
-                      <span className="font-bold text-zinc-900">Noviembre 2026</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-200 pb-1.5">
-                      <span className="text-zinc-500 font-semibold">Fecha de Pago:</span>
-                      <span className="font-bold text-zinc-900">{new Date().toLocaleDateString('es-CL')}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500 font-semibold">Monto Recaudado:</span>
-                      <span className="font-bold text-emerald-600 text-sm">$303.773 CLP</span>
-                    </div>
-                  </div>
-
-                  <div className="text-center my-3">
-                    <span className="inline-block bg-emerald-50 border-2 border-emerald-500 text-emerald-800 font-black text-xs px-4 py-1.5 rounded-lg tracking-wide">
-                      ✓ PAGO REGISTRADO Y ACREDITADO
-                    </span>
-                  </div>
-
-                  <p className="text-zinc-500 text-[11px] text-center leading-relaxed m-0 pt-2 border-t border-zinc-100">
-                    {samplePreview.footerNote}
-                  </p>
-                </div>
-
-                {/* Pie Corporativo */}
-                <div className="bg-zinc-50 border-t border-zinc-200 p-4 text-center text-[11px] text-zinc-500 whitespace-pre-line">
-                  {config.companyFooter}
-                </div>
+              <div className="flex-1 bg-zinc-100">
+                <iframe
+                  title="Vista previa del correo"
+                  srcDoc={liveEmailPreview.html}
+                  className="w-full h-[540px] border-0 bg-zinc-100"
+                />
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* CONTENIDO TAB 3: CONFIGURACIÓN & MODO DE ENVÍO */}
+      {/* ============================================================ */}
+      {/* TAB 4: MODO DE ENVÍO (PRUEBA vs PRODUCCIÓN) */}
+      {/* ============================================================ */}
       {activeTab === 'configuracion' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Tarjeta de Control Maestro: Switch Modo Test vs Producción */}
-          <div className="bg-card border border-border rounded-3xl p-6 shadow-sm space-y-5">
-            <div className="flex items-center gap-2 text-foreground font-bold text-sm">
-              <ShieldCheck className="w-4 h-4 text-primary" />
-              <span>Modo de Envío de Notificaciones</span>
-            </div>
+        <div className="max-w-2xl bg-card border border-border rounded-2xl p-6 space-y-5">
+          <div>
+            <h2 className="text-base font-black text-foreground">
+              Modo de Envío Global (Vouchers y Reajustes)
+            </h2>
+            <p className="text-xs text-muted-foreground mt-1">
+              Controla si los envíos salen hacia la casilla interna de pruebas o directamente a los correos registrados de cada arrendatario. Se utiliza la misma cuenta SMTP configurada, aplicando el nombre y correo de respuesta (`Reply-To`) de la Administración asignada a cada arriendo.
+            </p>
+          </div>
 
-            {/* Gran Switch Visual */}
-            <div
-              onClick={handleToggleTestMode}
-              className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => handleSaveConfig({ isTestMode: true })}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                 config.isTestMode
-                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-900 dark:text-amber-300'
-                  : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-900 dark:text-emerald-300'
+                  ? 'bg-amber-500/10 border-amber-500 ring-2 ring-amber-500/20'
+                  : 'bg-background border-border hover:bg-muted/40'
               }`}
             >
-              <div className="space-y-1">
-                <div className="font-black text-sm flex items-center gap-2">
-                  <span>{config.isTestMode ? '🧪 Modo de Prueba Activo (Test)' : '🚀 Modo Clientes Reales Activo (Producción)'}</span>
-                </div>
-                <p className="text-xs opacity-90 max-w-sm">
-                  {config.isTestMode
-                    ? 'Todos los correos de comprobantes se desvían a la casilla de pruebas asignada abajo, protegiendo a los arrendatarios reales.'
-                    : 'Los comprobantes se enviarán directamente al correo del arrendatario registrado. Si no tiene correo, simplemente no se envía.'}
-                </p>
+              <div className="flex items-center gap-2 text-xs font-black text-foreground">
+                <FlaskConical className="w-4 h-4 text-amber-500" />
+                <span>Modo Prueba</span>
               </div>
-
-              <div>
-                {config.isTestMode ? (
-                  <ToggleLeft className="w-10 h-10 text-amber-600 shrink-0" />
-                ) : (
-                  <ToggleRight className="w-10 h-10 text-emerald-600 shrink-0" />
-                )}
-              </div>
-            </div>
-
-            {/* Casilla de Destino de Pruebas */}
-            <div className="space-y-2 pt-2 border-t border-border">
-              <label className="text-xs font-bold text-foreground block">
-                Casilla Designada para Recepción de Pruebas:
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="email"
-                  value={config.testEmail}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, testEmail: e.target.value }))}
-                  placeholder="administracion@sunrisechile.cl"
-                  className="flex-1 px-3.5 py-2.5 text-xs font-mono bg-background border border-border rounded-xl text-foreground focus:ring-2 focus:ring-primary/20"
-                />
-                <button
-                  type="button"
-                  onClick={handleSaveTestEmail}
-                  disabled={isSavingTestEmail}
-                  className="px-4 py-2.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground font-bold text-xs border border-border cursor-pointer transition-colors"
-                >
-                  {isSavingTestEmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Guardar'}
-                </button>
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Cuando el modo de prueba esté encendido, todas las emisiones y comprobantes llegarán a esta dirección.
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Todos los correos (Vouchers y Reajustes) se redirigen a la casilla de pruebas.
               </p>
-            </div>
+            </button>
 
-            {/* Botón de Envío Inmediato de Prueba */}
-            <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => handleSaveConfig({ isTestMode: false })}
+              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                !config.isTestMode
+                  ? 'bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/20'
+                  : 'bg-background border-border hover:bg-muted/40'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-xs font-black text-foreground">
+                <Rocket className="w-4 h-4 text-emerald-600" />
+                <span>Modo Producción</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Envía directamente al correo registrado de cada arrendatario (omite los sin correo).
+              </p>
+            </button>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-border">
+            <label className="text-xs font-bold text-foreground">
+              Casilla de recepción en Modo Prueba
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="email"
+                value={config.testEmail}
+                onChange={(e) => setConfig({ ...config, testEmail: e.target.value })}
+                placeholder="administracion@sunrisechile.cl"
+                className="flex-1 py-2 px-3 text-xs font-mono bg-background border border-border rounded-xl text-foreground"
+              />
               <button
                 type="button"
-                onClick={handleSendTestEmail}
-                disabled={isSendingTest}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-60"
+                disabled={isSavingConfig}
+                onClick={() => handleSaveConfig({ testEmail: config.testEmail })}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-foreground hover:bg-foreground/90 text-background text-xs font-bold cursor-pointer disabled:opacity-50"
               >
-                {isSendingTest ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Disparando Correo de Prueba...</span>
-                  </>
+                {isSavingConfig ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Enviar Correo de Prueba a {config.testEmail}</span>
-                  </>
+                  <Save className="w-3.5 h-3.5" />
                 )}
+                <span>Guardar</span>
               </button>
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Tarjeta Informativa: Reglas de Entrega */}
-          <div className="bg-card border border-border rounded-3xl p-6 shadow-sm space-y-4">
-            <div className="flex items-center gap-2 text-foreground font-bold text-sm">
-              <Info className="w-4 h-4 text-primary" />
-              <span>Reglas de Entrega y Parámetros SMTP</span>
+      {/* ============================================================ */}
+      {/* MODAL CREAR / EDITAR ADMINISTRACIÓN */}
+      {/* ============================================================ */}
+      {isMgmtModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/60"
+            aria-hidden="true"
+            onClick={() => !isSavingMgmt && setIsMgmtModalOpen(false)}
+          />
+          <form
+            onSubmit={handleSaveMgmt}
+            className="relative z-10 bg-card border border-border rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl"
+          >
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+              <h2 className="text-base font-black text-foreground">
+                {editingMgmt ? 'Editar Administración' : 'Nueva Administración'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsMgmtModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-muted text-muted-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="space-y-3 text-xs text-muted-foreground leading-relaxed">
-              <div className="p-3.5 rounded-2xl bg-muted/60 border border-border space-y-1.5">
-                <span className="font-bold text-foreground block">
-                  1. Regla de Arrendatarios sin Correo (Modo Producción)
-                </span>
-                <p>
-                  Tal como solicitaste, cuando el switch de test está <strong>APAGADO</strong> (Modo Clientes Reales) y un arrendatario <strong>no tiene dirección de correo registrada</strong>, el sistema simplemente <strong>omite el envío sin generar ningún error ni interrumpir el registro del pago</strong>.
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-muted/60 border border-border space-y-1.5">
-                <span className="font-bold text-foreground block">
-                  2. Parámetros del Servidor de Correo (SMTP Corporativo)
-                </span>
-                <p>
-                  Para despacho real a los buzones de entrada, los correos se envían usando las credenciales SMTP configuradas en el entorno:
-                </p>
-                <div className="bg-background p-2.5 rounded-xl border border-border font-mono text-[11px] text-foreground space-y-0.5">
-                  <div>SMTP_HOST="mail.sunrisechile.cl"</div>
-                  <div>SMTP_PORT=465</div>
-                  <div>SMTP_USER="administracion@sunrisechile.cl"</div>
+            <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+              {/* Logo */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-foreground block">
+                  Logo de la Administración
+                </label>
+                <div className="flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl border border-border bg-white flex items-center justify-center overflow-hidden p-1.5 shrink-0">
+                    {mgmtLogoUrl ? (
+                      <img
+                        src={mgmtLogoUrl}
+                        alt="Logo"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <Building className="w-6 h-6 text-zinc-400" />
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/25 text-xs font-bold cursor-pointer">
+                        {isUploadingLogo ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <UploadCloud className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isUploadingLogo ? 'Subiendo...' : 'Subir Logo (PNG/JPG)'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleLogoFileChange}
+                          className="hidden"
+                          disabled={isUploadingLogo}
+                        />
+                      </label>
+                      {mgmtLogoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setMgmtLogoUrl('')}
+                          className="text-[11px] font-semibold text-muted-foreground hover:text-destructive cursor-pointer"
+                        >
+                          Quitar logo
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={mgmtLogoUrl}
+                      onChange={(e) => setMgmtLogoUrl(e.target.value)}
+                      placeholder="O pega URL del logo (ej: /logo-nys.png)"
+                      className="w-full py-1.5 px-2.5 text-[11px] bg-background border border-border rounded-lg text-foreground"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-muted/60 border border-border space-y-1.5">
-                <span className="font-bold text-foreground block">
-                  3. Directorio de Contactos
-                </span>
-                <p>
-                  Actualmente tienes <strong>{stats.withEmail} de {stats.total}</strong> arrendatarios con correo registrado ({stats.percentage}% de cobertura). Puedes agregar los correos faltantes directamente en la pestaña <strong>Directorio</strong> haciendo clic sobre la fila.
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-xs font-semibold text-foreground">Nombre *</label>
+                  <input
+                    type="text"
+                    required
+                    value={mgmtName}
+                    onChange={(e) => setMgmtName(e.target.value)}
+                    placeholder="Ej: Administración Sunrise"
+                    className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground font-semibold"
+                  />
+                </div>
+
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-xs font-semibold text-foreground">RUT</label>
+                  <input
+                    type="text"
+                    value={mgmtRut}
+                    onChange={(e) => setMgmtRut(e.target.value)}
+                    placeholder="Ej: 76.123.456-7"
+                    className="w-full py-2 px-3 text-sm bg-background border border-border rounded-xl text-foreground font-mono"
+                  />
+                </div>
               </div>
+
+              {/* Apartado de contacto */}
+              <div className="p-3.5 rounded-2xl bg-muted/25 border border-border space-y-3">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-primary block">
+                  Apartado de Contacto
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Correo de Contacto</label>
+                    <input
+                      type="email"
+                      value={mgmtEmail}
+                      onChange={(e) => setMgmtEmail(e.target.value)}
+                      placeholder="administracion@sunrisechile.cl"
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-foreground">Número de Celular</label>
+                    <input
+                      type="text"
+                      value={mgmtPhone}
+                      onChange={(e) => setMgmtPhone(e.target.value)}
+                      placeholder="+56 9 9885 9496"
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-xs font-semibold text-foreground">Dirección (opcional)</label>
+                    <input
+                      type="text"
+                      value={mgmtAddress}
+                      onChange={(e) => setMgmtAddress(e.target.value)}
+                      placeholder="1 Sur Nº885, Talca"
+                      className="w-full py-2 px-3 text-xs bg-background border border-border rounded-xl text-foreground"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mgmtIsDefault}
+                  onChange={(e) => setMgmtIsDefault(e.target.checked)}
+                  className="w-4 h-4 rounded border-border text-primary cursor-pointer"
+                />
+                <span>Usar como administración predeterminada para arriendos sin asignar</span>
+              </label>
             </div>
-          </div>
+
+            <div className="px-6 py-4 border-t border-border bg-muted/20 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsMgmtModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingMgmt || isUploadingLogo}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {isSavingMgmt ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>{isSavingMgmt ? 'Guardando...' : 'Guardar'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

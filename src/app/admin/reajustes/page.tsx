@@ -2,6 +2,7 @@ import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { redirect } from 'next/navigation'
 import { ReajustesManager } from '@/components/admin/ReajustesManager'
+import { getEmailConfig, getManagementCompanies } from '@/lib/email-config'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -20,34 +21,51 @@ export default async function ReajustesAdminPage() {
     redirect('/admin')
   }
 
-  const companies = await prisma.ownerCompany.findMany({
-    select: { id: true, code: true, name: true },
-    orderBy: { code: 'asc' },
-  })
-
-  const contracts = await prisma.rentalContract.findMany({
-    where: {
-      status: 'Ocupado',
-      isOwnerActive: true,
-    },
-    include: {
-      company: {
-        select: { id: true, code: true, name: true },
+  const [companies, contracts, emailConfig, managementCompanies] = await Promise.all([
+    prisma.ownerCompany.findMany({
+      select: { id: true, code: true, name: true },
+      orderBy: { code: 'asc' },
+    }),
+    prisma.rentalContract.findMany({
+      where: {
+        status: 'Ocupado',
+        isOwnerActive: true,
       },
-      rentAdjustments: {
-        orderBy: { createdAt: 'desc' },
+      include: {
+        company: {
+          select: { id: true, code: true, name: true },
+        },
+        managementCompany: true,
+        rentAdjustments: {
+          orderBy: { createdAt: 'desc' },
+        },
       },
-    },
-    orderBy: [
-      { building: 'asc' },
-      { unitNumber: 'asc' },
-    ],
-  })
+      orderBy: [
+        { building: 'asc' },
+        { unitNumber: 'asc' },
+      ],
+    }),
+    getEmailConfig(),
+    getManagementCompanies(),
+  ])
 
   const serializedContracts = contracts.map((c) => ({
     id: c.id,
     companyId: c.companyId,
     company: c.company,
+    managementCompanyId: c.managementCompanyId,
+    managementCompany: c.managementCompany
+      ? {
+          id: c.managementCompany.id,
+          name: c.managementCompany.name,
+          rut: c.managementCompany.rut,
+          logoUrl: c.managementCompany.logoUrl,
+          email: c.managementCompany.email,
+          phone: c.managementCompany.phone,
+          address: c.managementCompany.address,
+          isDefault: c.managementCompany.isDefault,
+        }
+      : null,
     building: c.building,
     unitNumber: c.unitNumber,
     propertyType: c.propertyType,
@@ -91,6 +109,8 @@ export default async function ReajustesAdminPage() {
       <ReajustesManager
         initialContracts={serializedContracts}
         companies={companies}
+        initialEmailConfig={emailConfig}
+        managementCompanies={managementCompanies}
       />
     </div>
   )

@@ -4,7 +4,14 @@ import prisma from '@/lib/db'
 import { revalidatePath } from 'next/cache'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import nodemailer from 'nodemailer'
-import { getEmailConfig, type EmailConfigData } from '@/lib/email-config'
+import {
+  getDefaultManagementCompany,
+  getEmailConfig,
+  type EmailConfigData,
+  type ManagementCompanyInfo,
+} from '@/lib/email-config'
+import { buildVoucherEmail } from '@/lib/voucher-email-template'
+import { buildReajusteEmail } from '@/lib/reajuste-email-template'
 
 async function checkAuth(action: 'view' | 'edit') {
   const session = await requireAdminAuth('vouchers', action)
@@ -13,6 +20,14 @@ async function checkAuth(action: 'view' | 'edit') {
     throw new Error('Acceso no autorizado: Módulo exclusivo para el rol de Contabilidad')
   }
   return session
+}
+
+function revalidateNotificationPaths() {
+  revalidatePath('/admin/correos')
+  revalidatePath('/admin/vouchers')
+  revalidatePath('/admin/arriendos')
+  revalidatePath('/admin/reajustes')
+  revalidatePath('/admin/contratos')
 }
 
 /**
@@ -28,26 +43,217 @@ export async function updateTenantContact(
     const updated = await prisma.rentalContract.update({
       where: { id: contractId },
       data: {
-        tenantEmail: data.tenantEmail !== undefined ? (data.tenantEmail.trim() ? data.tenantEmail.trim().toLowerCase() : null) : undefined,
-        tenantPhone: data.tenantPhone !== undefined ? (data.tenantPhone.trim() ? data.tenantPhone.trim() : null) : undefined,
+        tenantEmail:
+          data.tenantEmail !== undefined
+            ? data.tenantEmail.trim()
+              ? data.tenantEmail.trim().toLowerCase()
+              : null
+            : undefined,
+        tenantPhone:
+          data.tenantPhone !== undefined
+            ? data.tenantPhone.trim()
+              ? data.tenantPhone.trim()
+              : null
+            : undefined,
       },
     })
 
-    revalidatePath('/admin/correos')
-    revalidatePath('/admin/vouchers')
-    revalidatePath('/admin/arriendos')
+    revalidateNotificationPaths()
 
     return { success: true, contract: updated }
-  } catch (error: any) {
-    console.error('Error al actualizar contacto del arrendatario:', error)
-    return { error: error?.message || 'Error al actualizar el contacto' }
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Error al actualizar el contacto'
+    return { error: msg }
   }
 }
 
+/**
+ * Crea o actualiza una Empresa Administradora (NyS, Sunrise, Candy, etc.)
+ */
+export async function saveManagementCompany(data: {
+  id?: string
+  name: string
+  rut?: string | null
+  logoUrl?: string | null
+  email?: string | null
+  phone?: string | null
+  address?: string | null
+  isDefault?: boolean
+}): Promise<{ success?: boolean; company?: ManagementCompanyInfo; error?: string }> {
+  await checkAuth('edit')
 
+  const cleanName = (data.name || '').trim()
+  if (!cleanName) {
+    return { error: 'El nombre de la administración es obligatorio' }
+  }
+
+  try {
+    const makeDefault = Boolean(data.isDefault)
+    if (makeDefault) {
+      await prisma.managementCompany.updateMany({
+        data: { isDefault: false },
+      })
+    }
+
+    const payload = {
+      name: cleanName,
+      rut: data.rut?.trim() || null,
+      logoUrl: data.logoUrl?.trim() || null,
+      email: data.email?.trim().toLowerCase() || null,
+      phone: data.phone?.trim() || null,
+      address: data.address?.trim() || null,
+      isDefault: makeDefault,
+    }
+
+    const saved = data.id
+      ? await prisma.managementCompany.update({
+          where: { id: data.id },
+          data: payload,
+          include: { _count: { select: { contracts: true } } },
+        })
+      : await prisma.managementCompany.create({
+          data: payload,
+          include: { _count: { select: { contracts: true } } },
+        })
+
+    revalidateNotificationPaths()
+
+    return {
+      success: true,
+      company: {
+        id: saved.id,
+        name: saved.name,
+        rut: saved.rut,
+        logoUrl: saved.logoUrl,
+        email: saved.email,
+        phone: saved.phone,
+        address: saved.address,
+        isDefault: saved.isDefault,
+        contractsCount: saved._count.contracts,
+      },
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Error al guardar la administración'
+    return { error: msg }
+  }
+}
 
 /**
- * Guarda los cambios en la configuración del correo (modo test, casilla y textos de plantilla)
+ * Marca una Administración como la predeterminada del sistema
+ */
+export async function setDefaultManagementCompany(id: string) {
+  await checkAuth('edit')
+
+  try {
+    await prisma.$transaction([
+      prisma.managementCompany.updateMany({ data: { isDefault: false } }),
+      prisma.managementCompany.update({
+        where: { id },
+        data: { isDefault: true },
+      }),
+    ])
+
+    revalidateNotificationPaths()
+    return { success: true }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Error al marcar como predeterminada'
+    return { error: msg }
+  }
+}
+
+/**
+ * Elimina una Empresa Administradora (desvincula sus contratos dejando managementCompanyId = null)
+ */
+export async function deleteManagementCompany(id: string) {
+  await checkAuth('edit')
+
+  try {
+    const target = await prisma.managementCompany.findUnique({
+      where: { id },
+      select: { isDefault: true },
+    })
+
+    await prisma.managementCompany.delete({ where: { id } })
+
+    // Si era la predeterminada, marcar otra como predeterminada si existe
+    if (target?.isDefault) {
+      const next = await prisma.managementCompany.findFirst({ orderBy: { name: 'asc' } })
+      if (next) {
+        await prisma.managementCompany.update({
+          where: { id: next.id },
+          data: { isDefault: true },
+        })
+      }
+    }
+
+    revalidateNotificationPaths()
+    return { success: true }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Error al eliminar la administración'
+    return { error: msg }
+  }
+}
+
+/**
+ * Asigna una Administración a un contrato individual
+ */
+export async function assignContractManagementCompany(
+  contractId: string,
+  managementCompanyId: string | null
+) {
+  await checkAuth('edit')
+
+  try {
+    const updated = await prisma.rentalContract.update({
+      where: { id: contractId },
+      data: {
+        managementCompanyId: managementCompanyId || null,
+      },
+      select: {
+        id: true,
+        managementCompanyId: true,
+      },
+    })
+
+    revalidateNotificationPaths()
+    return { success: true, contract: updated }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Error al asignar administración'
+    return { error: msg }
+  }
+}
+
+/**
+ * Asigna una Administración en lote a múltiples contratos seleccionados
+ */
+export async function bulkAssignManagementCompany(
+  contractIds: string[],
+  managementCompanyId: string | null
+) {
+  await checkAuth('edit')
+
+  if (!contractIds || contractIds.length === 0) {
+    return { error: 'Selecciona al menos un arriendo para asignar' }
+  }
+
+  try {
+    const result = await prisma.rentalContract.updateMany({
+      where: { id: { in: contractIds } },
+      data: {
+        managementCompanyId: managementCompanyId || null,
+      },
+    })
+
+    revalidateNotificationPaths()
+    return { success: true, count: result.count }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Error en la asignación masiva'
+    return { error: msg }
+  }
+}
+
+/**
+ * Guarda los cambios en la configuración del correo (modo test, casilla y plantillas de Vouchers y Reajustes)
  */
 export async function saveEmailConfig(
   data: Partial<EmailConfigData>
@@ -74,118 +280,100 @@ export async function saveEmailConfig(
       },
     })
 
-    revalidatePath('/admin/correos')
+    revalidateNotificationPaths()
     return { success: true, config: nextConfig }
-  } catch (err: any) {
-    console.error('Error guardando configuración de correo:', err)
-    return { success: false, error: err.message || 'Error al guardar la configuración' }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Error al guardar la configuración'
+    return { success: false, error: msg }
   }
 }
 
 /**
- * Dispara un correo de prueba interno directo para verificar la conectividad SMTP
+ * Dispara un correo de prueba interno (Voucher o Reajuste) con el branding de la Administración seleccionada
  */
-export async function sendTestEmailAction(targetEmail: string) {
+export async function sendTestEmailAction(
+  targetEmail: string,
+  options?: {
+    templateType?: 'voucher' | 'reajuste'
+    managementCompanyId?: string | null
+    siteOrigin?: string
+  }
+) {
   await checkAuth('view')
 
-  const email = targetEmail.trim()
+  const email = targetEmail.trim().toLowerCase()
   if (!email || !email.includes('@')) {
     return { error: 'Ingresa un correo de destino válido' }
   }
 
   const config = await getEmailConfig()
+  const templateType = options?.templateType || 'voucher'
+
+  let management: ManagementCompanyInfo | null = null
+  if (options?.managementCompanyId) {
+    const found = await prisma.managementCompany.findUnique({
+      where: { id: options.managementCompanyId },
+    })
+    if (found) {
+      management = {
+        id: found.id,
+        name: found.name,
+        rut: found.rut,
+        logoUrl: found.logoUrl,
+        email: found.email,
+        phone: found.phone,
+        address: found.address,
+        isDefault: found.isDefault,
+      }
+    }
+  }
+  if (!management) {
+    management = await getDefaultManagementCompany()
+  }
+
+  const built =
+    templateType === 'reajuste'
+      ? buildReajusteEmail({
+          config,
+          management,
+          tenantName: 'Inés Urrutia Pinto',
+          tenantEmail: 'cliente@ejemplo.cl',
+          building: 'LIBERTADOR',
+          unitNumber: 'D-201',
+          periodLabel: 'Enero 2027',
+          effectiveDate: '2027-01-01',
+          previousRent: 500000,
+          adjustmentAmount: 15000,
+          newRent: 515000,
+          appliedRate: 3,
+          baseRate: 3,
+          ruleApplied: 'Completa (3%)',
+          monthsElapsed: 12,
+          isTestMode: true,
+          testEmailTarget: email,
+          siteOrigin: options?.siteOrigin,
+        })
+      : buildVoucherEmail({
+          config,
+          management,
+          receiptNumber: '540',
+          tenantName: 'Inés Urrutia Pinto',
+          tenantEmail: 'cliente@ejemplo.cl',
+          building: 'LIBERTADOR',
+          unitNumber: 'D-201',
+          month: 'Noviembre',
+          year: 2026,
+          totalAmount: 303773,
+          paymentDate: new Date().toLocaleDateString('es-CL'),
+          isTestMode: true,
+          testEmailTarget: email,
+          siteOrigin: options?.siteOrigin,
+        })
 
   const smtpHost = process.env.SMTP_HOST
   const smtpUser = process.env.SMTP_USER
   const smtpPass = process.env.SMTP_PASS
   const smtpPort = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 465
-
-  const subject = `[PRUEBA] ${config.subject
-    .replace('{RECIBO}', '540')
-    .replace('{EDIFICIO}', 'LIBERTADOR')
-    .replace('{UNIDAD}', 'D-201')
-    .replace('{MES}', 'NOVIEMBRE')
-    .replace('{ANO}', '2026')}`
-
-  const introTextHtml = config.introMessage
-    .replace('{ARRENDATARIO}', 'Inés Urrutia Pinto')
-    .replace('{MES}', 'Noviembre')
-    .replace('{ANO}', '2026')
-    .replace(/\n/g, '<br/>')
-
-  const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="utf-8">
-      <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f4f4f5; color: #18181b; margin: 0; padding: 24px; }
-        .container { max-width: 620px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e4e4e7; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
-        .header { background: #18181b; color: #ffffff; padding: 28px 32px; text-align: left; }
-        .header h1 { margin: 0 0 6px; font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
-        .header p { margin: 0; font-size: 13px; color: #a1a1aa; }
-        .content { padding: 32px; font-size: 13px; line-height: 1.6; }
-        .badge-mode { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; padding: 10px 14px; border-radius: 10px; font-size: 12px; margin-bottom: 20px; }
-        .info-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 18px; margin: 20px 0; }
-        .info-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #edf2f7; font-size: 13px; }
-        .info-row:last-child { border-bottom: none; }
-        .info-label { color: #64748b; font-weight: 600; }
-        .info-val { color: #0f172a; font-weight: 700; text-align: right; }
-        .stamp-paid { display: inline-block; background: #ecfdf5; border: 2px solid #10b981; color: #047857; font-weight: 900; font-size: 13px; letter-spacing: 1px; padding: 6px 14px; border-radius: 8px; margin-top: 12px; }
-        .footer { background: #fafafa; border-top: 1px solid #e4e4e7; padding: 20px 32px; font-size: 12px; color: #71717a; text-align: center; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>${config.companyHeader}</h1>
-          <p>${config.companySubtitle}</p>
-        </div>
-        <div class="content">
-          <div class="badge-mode">
-            <strong>✉️ CORREO DE PRUEBA:</strong> Este mensaje fue generado para verificar el diseño y entrega del correo.
-          </div>
-
-          <p style="color: #334155; line-height: 1.6;">${introTextHtml}</p>
-
-          <div class="info-box">
-            <div class="info-row">
-              <span class="info-label">N° de Recibo:</span>
-              <span class="info-val">#540</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Propiedad:</span>
-              <span class="info-val">LIBERTADOR - D-201</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Periodo:</span>
-              <span class="info-val">Noviembre 2026</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Fecha de Pago:</span>
-              <span class="info-val">${new Date().toLocaleDateString('es-CL')}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">Monto Recaudado:</span>
-              <span class="info-val" style="color: #059669; font-size: 15px;">$303.773 CLP</span>
-            </div>
-          </div>
-
-          <div style="text-align: center; margin: 20px 0 10px;">
-            <span class="stamp-paid">✓ PAGO REGISTRADO Y ACREDITADO</span>
-          </div>
-
-          <p style="font-size: 12px; color: #71717a; line-height: 1.5; margin-top: 20px; text-align: center;">
-            ${config.footerNote}
-          </p>
-        </div>
-        <div class="footer">
-          <p style="margin: 0; white-space: pre-line;">${config.companyFooter}</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
@@ -199,29 +387,34 @@ export async function sendTestEmailAction(targetEmail: string) {
         },
       })
 
+      const fromAddress = process.env.SMTP_FROM || smtpUser
+      const cleanFromEmail = fromAddress.includes('<')
+        ? fromAddress.match(/<([^>]+)>/)?.[1] || smtpUser
+        : fromAddress
+
       const info = await transporter.sendMail({
-        from: `"NyS Notificaciones" <${process.env.SMTP_FROM || smtpUser}>`,
+        from: `"${management.name}" <${cleanFromEmail}>`,
+        replyTo: management.email || undefined,
         to: email,
-        subject,
-        html,
+        subject: built.subject,
+        html: built.html,
       })
 
       return {
         success: true,
         realSent: true,
         messageId: info.messageId,
-        message: `Correo real enviado exitosamente a ${email}`,
+        message: `Correo de prueba (${templateType === 'reajuste' ? 'Reajuste' : 'Voucher'} · ${management.name}) enviado a ${email}`,
       }
-    } catch (e: any) {
-      console.error('Error al conectar con SMTP:', e)
-      return { error: `Error SMTP: ${e.message}` }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Error desconocido SMTP'
+      return { error: `Error SMTP: ${msg}` }
     }
   }
 
-  // Si no hay SMTP configurado todavía en .env
   return {
     success: true,
     realSent: false,
-    message: `Prueba simulada correctamente para ${email}. Para recepción real en tu bandeja de entrada, se deben ingresar las credenciales SMTP en el archivo .env.`,
+    message: `Prueba simulada correctamente (${management.name}) para ${email}. Para recepción real se requieren credenciales SMTP en .env.`,
   }
 }

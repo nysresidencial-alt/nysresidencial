@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import nodemailer from 'nodemailer'
 import prisma from '@/lib/db'
 import { getAdminSession } from '@/lib/admin-auth'
-import { getEmailConfig } from '@/lib/email-config'
+import {
+  getDefaultManagementCompany,
+  getEmailConfig,
+  type ManagementCompanyInfo,
+} from '@/lib/email-config'
 import { buildReajusteEmail } from '@/lib/reajuste-email-template'
 
 export const dynamic = 'force-dynamic'
@@ -46,6 +50,14 @@ function createSmtpTransporter() {
   return { transporter, smtpUser }
 }
 
+function formatFromAddress(managementName: string, smtpUser: string): string {
+  const rawFrom = process.env.SMTP_FROM || smtpUser
+  const cleanEmail = rawFrom.includes('<')
+    ? rawFrom.match(/<([^>]+)>/)?.[1] || smtpUser
+    : rawFrom
+  return `"${managementName}" <${cleanEmail}>`
+}
+
 export async function POST(request: NextRequest) {
   const session = await getAdminSession()
   if (!session) {
@@ -62,13 +74,17 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json()
-    const emailConfig = await getEmailConfig()
+    const [emailConfig, defaultManagement] = await Promise.all([
+      getEmailConfig(),
+      getDefaultManagementCompany(),
+    ])
     const { transporter, smtpUser } = createSmtpTransporter()
+    const siteOrigin = request.nextUrl.origin
 
     const testEmailTarget = (
       typeof body.testEmail === 'string' && body.testEmail.includes('@')
         ? body.testEmail
-        : DEFAULT_TEST_EMAIL
+        : emailConfig.testEmail || DEFAULT_TEST_EMAIL
     )
       .trim()
       .toLowerCase()
@@ -78,9 +94,29 @@ export async function POST(request: NextRequest) {
     // =========================================================================
     if (body.previewSample && typeof body.sample === 'object' && body.sample !== null) {
       const s = body.sample as Record<string, unknown>
+
+      let sampleManagement: ManagementCompanyInfo = defaultManagement
+      if (typeof s.managementCompanyId === 'string' && s.managementCompanyId.trim()) {
+        const mc = await prisma.managementCompany.findUnique({
+          where: { id: s.managementCompanyId.trim() },
+        })
+        if (mc) {
+          sampleManagement = {
+            id: mc.id,
+            name: mc.name,
+            rut: mc.rut,
+            logoUrl: mc.logoUrl,
+            email: mc.email,
+            phone: mc.phone,
+            address: mc.address,
+            isDefault: mc.isDefault,
+          }
+        }
+      }
+
       const { subject, html } = buildReajusteEmail({
-        companyHeader: emailConfig.companyHeader,
-        companyFooter: emailConfig.companyFooter,
+        config: emailConfig,
+        management: sampleManagement,
         tenantName: String(s.tenantName || 'Juan Pérez González'),
         tenantEmail: typeof s.tenantEmail === 'string' ? s.tenantEmail : null,
         building: String(s.building || 'EDIFICIO EJEMPLO'),
@@ -93,23 +129,24 @@ export async function POST(request: NextRequest) {
         appliedRate: Number(s.appliedRate) || 3,
         baseRate: Number(s.baseRate) || 3,
         ruleApplied: String(s.ruleApplied || 'Completa (3%)'),
-        monthsElapsed:
-          typeof s.monthsElapsed === 'number' ? s.monthsElapsed : null,
+        monthsElapsed: typeof s.monthsElapsed === 'number' ? s.monthsElapsed : null,
         notes: typeof s.notes === 'string' && s.notes.trim() ? s.notes.trim() : null,
         isTestMode: true,
         testEmailTarget,
+        siteOrigin,
       })
 
       if (transporter && smtpUser) {
         await transporter.sendMail({
-          from: process.env.SMTP_FROM || `"NyS Arriendos" <${smtpUser}>`,
+          from: formatFromAddress(sampleManagement.name, smtpUser),
+          replyTo: sampleManagement.email || undefined,
           to: testEmailTarget,
           subject,
           html,
         })
       } else {
         console.log(
-          `[REAJUSTE PRUEBA SIMULADA] Para: ${testEmailTarget} | Asunto: ${subject}`
+          `[REAJUSTE PRUEBA SIMULADA] Admin: ${sampleManagement.name} | Para: ${testEmailTarget} | Asunto: ${subject}`
         )
       }
 
@@ -118,9 +155,10 @@ export async function POST(request: NextRequest) {
         mode: 'PRUEBA',
         simulated: !transporter,
         sentTo: testEmailTarget,
+        managementName: sampleManagement.name,
         message: transporter
-          ? `Correo de prueba enviado exitosamente a ${testEmailTarget}`
-          : `Correo de prueba preparado para ${testEmailTarget} (simulado: sin credenciales SMTP en .env)`,
+          ? `Correo de prueba (${sampleManagement.name}) enviado exitosamente a ${testEmailTarget}`
+          : `Correo de prueba (${sampleManagement.name}) preparado para ${testEmailTarget} (simulado: sin credenciales SMTP en .env)`,
       })
     }
 
@@ -140,16 +178,20 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const isTestMode = body.mode === 'PRODUCCION' ? false : true
+    const isTestMode =
+      body.mode === 'PRODUCCION'
+        ? false
+        : body.mode === 'PRUEBA'
+          ? true
+          : emailConfig.isTestMode
 
     const adjustments = await prisma.rentAdjustment.findMany({
       where: { id: { in: adjustmentIds } },
       include: {
         contract: {
           include: {
-            company: {
-              select: { name: true, code: true },
-            },
+            company: { select: { name: true, code: true } },
+            managementCompany: true,
           },
         },
       },
@@ -188,9 +230,22 @@ export async function POST(request: NextRequest) {
         targetEmail = tenantEmail
       }
 
+      const mgmt: ManagementCompanyInfo = c.managementCompany
+        ? {
+            id: c.managementCompany.id,
+            name: c.managementCompany.name,
+            rut: c.managementCompany.rut,
+            logoUrl: c.managementCompany.logoUrl,
+            email: c.managementCompany.email,
+            phone: c.managementCompany.phone,
+            address: c.managementCompany.address,
+            isDefault: c.managementCompany.isDefault,
+          }
+        : defaultManagement
+
       const { subject, html } = buildReajusteEmail({
-        companyHeader: emailConfig.companyHeader,
-        companyFooter: emailConfig.companyFooter,
+        config: emailConfig,
+        management: mgmt,
         tenantName: c.tenantName,
         tenantEmail: c.tenantEmail,
         building: c.building,
@@ -207,19 +262,21 @@ export async function POST(request: NextRequest) {
         notes: adj.notes,
         isTestMode,
         testEmailTarget,
+        siteOrigin,
       })
 
       try {
         if (transporter && smtpUser) {
           await transporter.sendMail({
-            from: process.env.SMTP_FROM || `"NyS Arriendos" <${smtpUser}>`,
+            from: formatFromAddress(mgmt.name, smtpUser),
+            replyTo: mgmt.email || undefined,
             to: targetEmail,
             subject,
             html,
           })
         } else {
           console.log(
-            `[REAJUSTE EMAIL SIMULADO] Modo: ${isTestMode ? 'PRUEBA' : 'PRODUCCION'} | Para: ${targetEmail} | Asunto: ${subject}`
+            `[REAJUSTE EMAIL SIMULADO] Admin: ${mgmt.name} | Modo: ${isTestMode ? 'PRUEBA' : 'PRODUCCION'} | Para: ${targetEmail} | Asunto: ${subject}`
           )
         }
 
@@ -246,8 +303,8 @@ export async function POST(request: NextRequest) {
           notifiedAt: notifiedAt.toISOString(),
           notifiedMode,
           message: transporter
-            ? `Enviado a ${targetEmail}`
-            : `Preparado (simulado sin SMTP) para ${targetEmail}`,
+            ? `Enviado a ${targetEmail} (${mgmt.name})`
+            : `Preparado (simulado sin SMTP) para ${targetEmail} (${mgmt.name})`,
         })
       } catch (mailErr: unknown) {
         const errMsg = mailErr instanceof Error ? mailErr.message : 'Error SMTP al enviar'

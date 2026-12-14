@@ -1,6 +1,19 @@
 import { formatClp } from '@/lib/rent-adjustments'
+import {
+  DEFAULT_EMAIL_CONFIG,
+  EmailConfigData,
+  FALLBACK_MANAGEMENT_COMPANY,
+  ManagementCompanyInfo,
+} from '@/lib/email-config-types'
+import {
+  buildManagementContactFooterHtml,
+  buildManagementFooterBarHtml,
+  resolveAbsoluteLogoUrl,
+} from '@/lib/voucher-email-template'
 
 export interface ReajusteEmailTemplateParams {
+  config?: Partial<EmailConfigData>
+  management?: ManagementCompanyInfo | null
   companyHeader?: string
   companyFooter?: string
   tenantName: string
@@ -19,6 +32,7 @@ export interface ReajusteEmailTemplateParams {
   notes?: string | null
   isTestMode: boolean
   testEmailTarget?: string
+  siteOrigin?: string
 }
 
 function escapeHtml(str: string): string {
@@ -42,30 +56,63 @@ export function buildReajusteEmail(params: ReajusteEmailTemplateParams): {
   subject: string
   html: string
 } {
+  const cfg: EmailConfigData = {
+    ...DEFAULT_EMAIL_CONFIG,
+    ...(params.config || {}),
+  }
+
+  const mgmt: ManagementCompanyInfo = params.management || {
+    ...FALLBACK_MANAGEMENT_COMPANY,
+    name: params.companyHeader || FALLBACK_MANAGEMENT_COMPANY.name,
+  }
+
   const propertyLabel = `${params.building}${params.unitNumber ? ` — Unidad ${params.unitNumber}` : ''}`
   const rateLabel = `${params.appliedRate.toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`
+  const baseRateLabel = `${params.baseRate.toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`
+  const monthsLabel =
+    params.monthsElapsed !== null && params.monthsElapsed !== undefined
+      ? params.monthsElapsed.toLocaleString('es-CL', { maximumFractionDigits: 1 })
+      : '6'
   const isProportional = params.ruleApplied.toLowerCase().includes('proporcional')
+
+  const replaceVars = (text: string) =>
+    (text || '')
+      .replace(/{ARRENDATARIO}/g, params.tenantName || '')
+      .replace(/{EDIFICIO}/g, params.building || '')
+      .replace(/{UNIDAD}/g, params.unitNumber || '')
+      .replace(/{PERIODO}/g, params.periodLabel || '')
+      .replace(/{FECHA}/g, formatEffectiveDateCl(params.effectiveDate))
+      .replace(/{TASA}/g, rateLabel)
+      .replace(/{TASA_BASE}/g, baseRateLabel)
+      .replace(/{MESES}/g, monthsLabel)
+      .replace(/{MONTO_ANTERIOR}/g, formatClp(params.previousRent))
+      .replace(/{MONTO_REAJUSTE}/g, formatClp(params.adjustmentAmount))
+      .replace(/{NUEVO_MONTO}/g, formatClp(params.newRent))
+      .replace(/{ADMINISTRACION}/g, mgmt.name)
+
   const subjectPrefix = params.isTestMode ? '[PRUEBA] ' : ''
-  const subject = `${subjectPrefix}Notificación de Reajuste de Arriendo (${params.periodLabel}) - ${params.building}${params.unitNumber ? ` ${params.unitNumber}` : ''}`
+  const subject = `${subjectPrefix}${replaceVars(cfg.reajusteSubject)}`
 
-  const ruleExplanation =
+  const rawIntro =
     isProportional && params.monthsElapsed !== null && params.monthsElapsed !== undefined
-      ? `De acuerdo con las condiciones vigentes y considerando ${params.monthsElapsed.toLocaleString('es-CL', { maximumFractionDigits: 1 })} meses transcurridos desde el inicio del contrato, se aplicó un reajuste proporcional del ${rateLabel} (sobre la tasa semestral base del ${params.baseRate}%).`
-      : `De acuerdo con las condiciones vigentes de su contrato de arriendo, corresponde aplicar el reajuste semestral del ${rateLabel} para el período ${params.periodLabel}.`
+      ? cfg.reajusteProportionalIntro
+      : cfg.reajusteIntro
 
-  const targetTestEmail = params.testEmailTarget || 'administracion@sunrisechile.cl'
+  const introHtml = escapeHtml(replaceVars(rawIntro)).replace(/\n/g, '<br/>')
+  const footerNoteHtml = escapeHtml(replaceVars(cfg.reajusteFooterNote)).replace(/\n/g, '<br/>')
+
+  const logoSrc = resolveAbsoluteLogoUrl(mgmt.logoUrl, params.siteOrigin)
+  const logoHtml = logoSrc
+    ? `<img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(mgmt.name)}" style="max-height:44px;max-width:160px;object-fit:contain;display:block;margin-bottom:10px;background:#ffffff;padding:4px 8px;border-radius:8px;" />`
+    : ''
+
+  const targetTestEmail = params.testEmailTarget || cfg.testEmail || 'administracion@sunrisechile.cl'
   const testBannerHtml = params.isTestMode
     ? `<div style="background:#fef3c7;border:1px solid #f59e0b;color:#92400e;padding:12px 16px;border-radius:10px;font-size:12px;margin-bottom:20px;">
         <strong>MODO PRUEBA:</strong> Este correo fue redirigido a <strong>${escapeHtml(targetTestEmail)}</strong>.<br/>
         Destinatario real en producción: <strong>${escapeHtml(params.tenantEmail?.trim() || 'Sin correo registrado')}</strong>
       </div>`
     : ''
-
-  const companyHeader = params.companyHeader || 'NyS Negocios y Soluciones Inmobiliarias'
-  const companyFooterHtml = escapeHtml(
-    params.companyFooter ||
-      'NyS Negocios y Soluciones Inmobiliarias / Administración Sunrise\n1 Sur Nº885, Talca | administracion@sunrisechile.cl'
-  ).replace(/\n/g, '<br/>')
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -92,13 +139,13 @@ export function buildReajusteEmail(params: ReajusteEmailTemplateParams): {
 <body>
   <div class="container">
     <div class="header">
-      <h1>${escapeHtml(companyHeader)}</h1>
-      <p>Notificación de Reajuste de Arriendo · ${escapeHtml(params.periodLabel)}</p>
+      ${logoHtml}
+      <h1>${escapeHtml(mgmt.name)}</h1>
+      <p>${escapeHtml(cfg.reajusteSubtitle || 'Notificación de Reajuste de Arriendo')} · ${escapeHtml(params.periodLabel)}</p>
     </div>
     <div class="content">
       ${testBannerHtml}
-      <p style="margin-top:0;">Estimado(a) <strong>${escapeHtml(params.tenantName)}</strong>,</p>
-      <p>${escapeHtml(ruleExplanation)}</p>
+      <p style="margin-top:0;">${introHtml}</p>
 
       <div class="info-box">
         <div class="row">
@@ -131,11 +178,13 @@ export function buildReajusteEmail(params: ReajusteEmailTemplateParams): {
       }
 
       <p style="font-size:12.5px;color:#64748b;margin-bottom:0;">
-        Ante cualquier consulta respecto a este reajuste, puede responder directamente a <strong>administracion@sunrisechile.cl</strong>.
+        ${footerNoteHtml}
       </p>
+
+      ${buildManagementContactFooterHtml(mgmt)}
     </div>
     <div class="footer">
-      ${companyFooterHtml}
+      ${buildManagementFooterBarHtml(mgmt)}
     </div>
   </div>
 </body>

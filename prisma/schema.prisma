@@ -152,10 +152,26 @@ model OwnerCompany {
   updatedAt     DateTime        @updatedAt
 }
 
+model ManagementCompany {
+  id          String           @id @default(cuid())
+  name        String           @unique // ej: "NyS Negocios y Soluciones Inmobiliarias", "Administración Sunrise", "Candy"
+  rut         String?          // RUT de la empresa administradora
+  logoUrl     String?          // URL pública del logo
+  email       String?          // Correo de contacto
+  phone       String?          // Celular / teléfono de contacto
+  address     String?          // Dirección opcional
+  isDefault   Boolean          @default(false)
+  contracts   RentalContract[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
 model RentalContract {
-  id                    String        @id @default(cuid())
+  id                    String             @id @default(cuid())
   companyId             String?
-  company               OwnerCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  company               OwnerCompany?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  managementCompanyId   String?
+  managementCompany     ManagementCompany? @relation(fields: [managementCompanyId], references: [id], onDelete: SetNull)
   newAssignee           String?       // "Patricia Retamal", "Jose Manuel Retamal", etc.
   assigneeRut           String?       // RUT oficial del nuevo asignatario / propietario real
   isOwnerActive         Boolean       @default(true) // Si el propietario está activo o histórico/oculto

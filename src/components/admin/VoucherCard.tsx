@@ -34,12 +34,16 @@ export function VoucherCard({
 }: VoucherCardProps) {
   const c = voucher.contract
   const comp = voucher.company || c?.company
+  const mgmt = c?.managementCompany
 
   const landlordName = (c?.newAssignee?.trim() || comp?.name || comp?.landlordName || 'PATRICIA DEL CARMEN RETAMAL BUSTOS').toUpperCase()
   const landlordRut = c?.assigneeRut || comp?.rut || '10.943.065-K'
-  const landlordAddress = comp?.address || '1 SUR , Nº885 TALCA'
-  const landlordPhone = comp?.phone || '+56 9 98859496'
-  const landlordEmail = comp?.email || 'administracion@sunrisechile.cl'
+  const landlordAddress = mgmt?.address || comp?.address || '1 SUR , Nº885 TALCA'
+  const landlordPhone = mgmt?.phone || comp?.phone || '+56 9 98859496'
+  const landlordEmail = mgmt?.email || comp?.email || 'administracion@sunrisechile.cl'
+  const adminName = mgmt?.name || 'NyS Negocios y Soluciones Inmobiliarias'
+  const adminRut = mgmt?.rut || null
+  const adminLogoUrl = mgmt?.logoUrl || null
 
   const receiptNo = voucher.receiptNumber || 'S/N'
   const invoiceNo = voucher.invoiceNumber && voucher.invoiceNumber.trim() !== '' ? voucher.invoiceNumber.trim() : null
@@ -84,26 +88,46 @@ export function VoucherCard({
     >
       {/* ENCABEZADO */}
       <div style={{ borderBottom: '2px solid #18181b', paddingBottom: '14px', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <h2
-              style={{
-                color: '#09090b',
-                fontSize: '18px',
-                fontWeight: 900,
-                letterSpacing: '-0.02em',
-                textTransform: 'uppercase',
-                margin: 0,
-                lineHeight: '1.2',
-              }}
-            >
-              {landlordName}
-            </h2>
-            <div style={{ color: '#3f3f46', fontSize: '11px', fontWeight: 600, marginTop: '6px', lineHeight: '1.4' }}>
-              <p style={{ margin: '1px 0' }}>RUT: {landlordRut}</p>
-              <p style={{ margin: '1px 0' }}>{landlordAddress}</p>
-              <p style={{ margin: '1px 0' }}>CEL: {landlordPhone}</p>
-              <p style={{ margin: '1px 0' }}>E-MAIL: {landlordEmail}</p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+            {adminLogoUrl && (
+              <img
+                src={adminLogoUrl}
+                alt={adminName}
+                style={{
+                  maxHeight: '46px',
+                  maxWidth: '96px',
+                  objectFit: 'contain',
+                  flexShrink: 0,
+                  marginTop: '2px',
+                }}
+              />
+            )}
+            <div>
+              <h2
+                style={{
+                  color: '#09090b',
+                  fontSize: '18px',
+                  fontWeight: 900,
+                  letterSpacing: '-0.02em',
+                  textTransform: 'uppercase',
+                  margin: 0,
+                  lineHeight: '1.2',
+                }}
+              >
+                {landlordName}
+              </h2>
+              <div style={{ color: '#3f3f46', fontSize: '11px', fontWeight: 600, marginTop: '6px', lineHeight: '1.4' }}>
+                <p style={{ margin: '1px 0' }}>RUT: {landlordRut}</p>
+                <p style={{ margin: '1px 0' }}>{landlordAddress}</p>
+                <p style={{ margin: '1px 0' }}>CEL: {landlordPhone}</p>
+                <p style={{ margin: '1px 0' }}>E-MAIL: {landlordEmail}</p>
+                {mgmt && (
+                  <p style={{ margin: '3px 0 0', color: '#52525b', fontSize: '10px', fontWeight: 700, textTransform: 'uppercase' }}>
+                    ADM: {adminName}{adminRut ? ` · RUT ${adminRut}` : ''}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
@@ -550,9 +574,14 @@ export function VoucherCard({
           >
             ARRENDADOR
           </span>
-          <span style={{ color: '#71717a', fontSize: '10px', fontWeight: 500, display: 'block', marginTop: '2px' }}>
-            NyS Negocios y Soluciones Inmobiliarias
+          <span style={{ color: '#71717a', fontSize: '10px', fontWeight: 600, display: 'block', marginTop: '2px' }}>
+            {adminName}
           </span>
+          {(adminRut || mgmt?.email || mgmt?.phone) && (
+            <span style={{ color: '#a1a1aa', fontSize: '9px', fontWeight: 500, display: 'block', marginTop: '2px' }}>
+              {[adminRut ? `RUT ${adminRut}` : null, mgmt?.phone, mgmt?.email].filter(Boolean).join(' · ')}
+            </span>
+          )}
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { ArriendosManager } from '@/components/admin/ArriendosManager'
 import { resolveWorkOrderTasks } from '@/lib/work-order-pdf'
 import { normalizeAdditionalContacts } from '@/lib/contract-contacts'
+import { getManagementCompanies } from '@/lib/email-config'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -20,11 +21,14 @@ export default async function ArriendosAdminPage() {
     redirect('/admin')
   }
 
-  // 1. Obtener empresas propietarias
-  const companies = await prisma.ownerCompany.findMany({
-    select: { id: true, code: true, name: true },
-    orderBy: { code: 'asc' },
-  })
+  // 1. Obtener empresas propietarias y administraciones
+  const [companies, managementCompanies] = await Promise.all([
+    prisma.ownerCompany.findMany({
+      select: { id: true, code: true, name: true },
+      orderBy: { code: 'asc' },
+    }),
+    getManagementCompanies(),
+  ])
 
   // 2. Obtener lista de edificios únicos (solo de contratos con propietarios activos)
   const buildingRecords = await prisma.rentalContract.findMany({
@@ -41,6 +45,9 @@ export default async function ArriendosAdminPage() {
     include: {
       company: {
         select: { id: true, code: true, name: true },
+      },
+      managementCompany: {
+        select: { id: true, name: true, rut: true, email: true, phone: true },
       },
       vouchers: {
         orderBy: { createdAt: 'desc' },
@@ -70,6 +77,8 @@ export default async function ArriendosAdminPage() {
   const formattedContracts = contracts.map((c) => ({
     id: c.id,
     companyId: c.companyId,
+    managementCompanyId: c.managementCompanyId,
+    managementCompany: c.managementCompany,
     newAssignee: c.newAssignee,
     building: c.building,
     unitNumber: c.unitNumber,
@@ -139,6 +148,7 @@ export default async function ArriendosAdminPage() {
       <ArriendosManager
         initialContracts={formattedContracts}
         companies={companies}
+        managementCompanies={managementCompanies}
         buildings={buildings}
         isSuperadmin={session.isSuperadmin}
       />

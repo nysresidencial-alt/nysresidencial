@@ -3,7 +3,13 @@ import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { redirect } from 'next/navigation'
 import { CorreosManager, TenantContractItem } from '@/components/admin/CorreosManager'
-import { getEmailConfig } from '@/lib/email-config'
+import { getEmailConfig, getManagementCompanies } from '@/lib/email-config'
+import type { Metadata } from 'next'
+
+export const metadata: Metadata = {
+  title: 'Notificaciones y Administraciones | NyS Admin',
+  description: 'Gestión centralizada de correos de Vouchers y Reajustes, empresas administradoras y asignación de arriendos.',
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -15,8 +21,7 @@ export default async function AdminCorreosPage() {
     redirect('/admin')
   }
 
-  // Carga concurrente de contratos y configuración de plantilla/modo test
-  const [contracts, initialConfig] = await Promise.all([
+  const [contracts, initialConfig, managementCompanies] = await Promise.all([
     prisma.rentalContract.findMany({
       where: { isOwnerActive: true },
       include: {
@@ -35,6 +40,7 @@ export default async function AdminCorreosPage() {
       ],
     }),
     getEmailConfig(),
+    getManagementCompanies(),
   ])
 
   const formattedContracts: TenantContractItem[] = contracts.map((c) => ({
@@ -47,8 +53,17 @@ export default async function AdminCorreosPage() {
     tenantRut: c.tenantRut,
     tenantPhone: c.tenantPhone,
     tenantEmail: c.tenantEmail,
+    managementCompanyId: c.managementCompanyId,
     company: c.company,
   }))
 
-  return <CorreosManager initialContracts={formattedContracts} initialConfig={initialConfig} />
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+      <CorreosManager
+        initialContracts={formattedContracts}
+        initialConfig={initialConfig}
+        initialManagementCompanies={managementCompanies}
+      />
+    </div>
+  )
 }

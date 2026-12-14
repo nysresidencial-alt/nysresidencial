@@ -69,12 +69,15 @@ export function formatVoucherHeaderDate(
 export function generateVoucherVectorPdf(voucher: VoucherDetail, customDate?: string): jsPDF {
   const c = voucher.contract
   const comp = voucher.company || c?.company
+  const mgmt = c?.managementCompany
 
   const landlordName = (c?.newAssignee?.trim() || comp?.name || comp?.landlordName || 'PATRICIA DEL CARMEN RETAMAL BUSTOS').toUpperCase()
   const landlordRut = c?.assigneeRut || comp?.rut || '10.943.065-K'
-  const landlordAddress = comp?.address || '1 SUR , Nº885 TALCA'
-  const landlordPhone = comp?.phone || '+56 9 98859496'
-  const landlordEmail = comp?.email || 'administracion@sunrisechile.cl'
+  const landlordAddress = mgmt?.address || comp?.address || '1 SUR , Nº885 TALCA'
+  const landlordPhone = mgmt?.phone || comp?.phone || '+56 9 98859496'
+  const landlordEmail = mgmt?.email || comp?.email || 'administracion@sunrisechile.cl'
+  const adminName = mgmt?.name || 'NyS Negocios y Soluciones Inmobiliarias'
+  const adminRut = mgmt?.rut || null
 
   const receiptNo = voucher.receiptNumber || 'S/N'
   const month = (voucher.month || 'NOVIEMBRE').toUpperCase()
@@ -211,8 +214,18 @@ export function generateVoucherVectorPdf(voucher: VoucherDetail, customDate?: st
   doc.text(`CEL: ${landlordPhone}`, contentX, curY)
   curY += 4
   doc.text(`E-MAIL: ${landlordEmail}`, contentX, curY)
+  if (mgmt) {
+    curY += 4
+    doc.setFontSize(7)
+    doc.setTextColor(82, 82, 91)
+    doc.text(
+      `ADM: ${adminName.toUpperCase()}${adminRut ? ` · RUT ${adminRut}` : ''}`,
+      contentX,
+      curY
+    )
+  }
 
-  curY += 6
+  curY += 5
   // Línea divisoria bajo el encabezado
   doc.setDrawColor(24, 24, 27)
   doc.setLineWidth(0.6)
@@ -391,7 +404,16 @@ export function generateVoucherVectorPdf(voucher: VoucherDetail, customDate?: st
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(6.5)
   doc.setTextColor(113, 113, 122)
-  doc.text('NyS Negocios y Soluciones Inmobiliarias', signX + signW / 2, signLineY + 7.5, { align: 'center' })
+  doc.text(adminName, signX + signW / 2, signLineY + 7.5, { align: 'center' })
+
+  const adminContactLine = [adminRut ? `RUT ${adminRut}` : null, mgmt?.phone, mgmt?.email]
+    .filter(Boolean)
+    .join(' · ')
+  if (adminContactLine) {
+    doc.setFontSize(5.5)
+    doc.setTextColor(140, 140, 150)
+    doc.text(adminContactLine, signX + signW / 2, signLineY + 10.5, { align: 'center' })
+  }
 
   return doc
 }
