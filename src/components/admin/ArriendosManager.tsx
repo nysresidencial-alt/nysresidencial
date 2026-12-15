@@ -36,10 +36,13 @@ import {
   Rows4,
   FilterX,
   MoreHorizontal,
+  AlertCircle,
+  X,
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { ContractEditModal, ContractItem } from './ContractEditModal'
 import { deleteContractRecord, changeContractStatus } from '@/app/admin/arriendos/actions'
+import { normalizePercentToDisplay } from '@/lib/rent-adjustments'
 import { useAdminTheme } from '@/components/admin/AdminThemeProvider'
 import {
   AdminBadge,
@@ -236,14 +239,91 @@ function getPropertyStatusTone(status: string): 'success' | 'info' | 'purple' | 
 
 function getPaymentStatusTone(
   paymentStatus: string
-): 'success' | 'warning' | 'info' | 'purple' | 'neutral' {
-  if (paymentStatus === 'Pagado') return 'success'
-  if (paymentStatus === 'Pendiente') return 'warning'
-  if (paymentStatus === 'Saldo a Favor') return 'info'
-  if (paymentStatus === 'Disponible') return 'info'
-  if (paymentStatus === 'Vendido') return 'purple'
+): 'success' | 'warning' | 'danger' | 'info' | 'purple' | 'neutral' {
+  const normalized = paymentStatus.toLowerCase()
+  if (normalized === 'pagado') return 'success'
+  if (normalized === 'parcial') return 'warning'
+  if (
+    normalized === 'pendiente' ||
+    normalized.includes('expirado') ||
+    normalized.includes('atrasado') ||
+    normalized.includes('mora')
+  ) {
+    return 'danger'
+  }
+  if (normalized === 'saldo a favor') return 'info'
+  if (normalized === 'disponible') return 'info'
+  if (normalized === 'vendido') return 'purple'
   return 'neutral'
 }
+
+type OperationalTagId =
+  | 'has_work_orders'
+  | 'incomplete_data'
+  | 'pending_balance'
+  | 'audited'
+  | 'missing_contract_date'
+  | 'has_adjustment'
+
+function isArchivedProperty(c: ContractItem): boolean {
+  return c.status === 'Vendido' || c.status === 'En Retiro'
+}
+
+function isContractIncompleteHelper(c: ContractItem): boolean {
+  if (c.status === 'Disponible' || c.status === 'Vendido') return false
+  return (
+    !c.tenantRut ||
+    !c.tenantPhone ||
+    !c.contractDate ||
+    !c.rol ||
+    c.tenantName === 'Sin Asignar' ||
+    c.tenantName === 'POR ASIGNAR'
+  )
+}
+
+const OPERATIONAL_TAGS: {
+  id: OperationalTagId
+  label: string
+  description: string
+  matches: (c: ContractItem) => boolean
+}[] = [
+  {
+    id: 'pending_balance',
+    label: 'Con saldo pendiente',
+    description: 'Voucher vigente con saldo por cobrar > $0',
+    matches: (c) => (c.latestVoucher?.pendingBalance ?? 0) > 0,
+  },
+  {
+    id: 'incomplete_data',
+    label: 'Datos pendientes',
+    description: 'Falta RUT, teléfono, fecha contrato o ROL',
+    matches: (c) => isContractIncompleteHelper(c),
+  },
+  {
+    id: 'has_work_orders',
+    label: 'Con Órdenes de Trabajo',
+    description: 'Propiedades con mantenciones vinculadas',
+    matches: (c) => (c.workOrders?.length ?? 0) > 0,
+  },
+  {
+    id: 'audited',
+    label: 'Auditadas físicamente',
+    description: 'Contrato validado contra documento físico',
+    matches: (c) => Boolean(c.isAudited),
+  },
+  {
+    id: 'missing_contract_date',
+    label: 'Sin fecha de contrato',
+    description: 'No registra fecha de inicio contractual',
+    matches: (c) => !c.contractDate,
+  },
+  {
+    id: 'has_adjustment',
+    label: 'Con reajuste activo',
+    description: 'Registra porcentaje o monto de reajuste',
+    matches: (c) => (c.adjustmentAmount || 0) > 0 || (c.adjustmentPercentage || 0) > 0,
+  },
+]
 
 export function ArriendosManager({
   initialContracts,
@@ -262,7 +342,9 @@ export function ArriendosManager({
   const [isCreating, setIsCreating] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [isActionsOpen, setIsActionsOpen] = useState(false)
+  const [isTagsOpen, setIsTagsOpen] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
+  const [selectedTags, setSelectedTags] = useState<OperationalTagId[]>([])
   const [modalInitialTab, setModalInitialTab] = useState<'inmueble' | 'arrendatario' | 'valores'>('inmueble')
   const [statusMenuContractId, setStatusMenuContractId] = useState<string | null>(null)
   const [showColumnModal, setShowColumnModal] = useState(false)
@@ -352,7 +434,7 @@ export function ArriendosManager({
   const [filterType, setFilterType] = useState('TODOS')
   const [filterStatus, setFilterStatus] = useState('TODOS')
   const [filterPaymentStatus, setFilterPaymentStatus] = useState('TODOS')
-  const [filterIncompleteOnly] = useState(false)
+  const [filterIncompleteOnly, setFilterIncompleteOnly] = useState(false)
   const [filterAudit, setFilterAudit] = useState<'TODOS' | 'PENDIENTES' | 'REVISADOS'>('TODOS')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
@@ -381,6 +463,20 @@ export function ArriendosManager({
         if (typeof saved.filterType === 'string') setFilterType(saved.filterType)
         if (typeof saved.filterStatus === 'string') setFilterStatus(saved.filterStatus)
         if (typeof saved.filterPaymentStatus === 'string') setFilterPaymentStatus(saved.filterPaymentStatus)
+        if (typeof saved.filterIncompleteOnly === 'boolean') {
+          setFilterIncompleteOnly(saved.filterIncompleteOnly)
+        }
+        if (typeof saved.showArchived === 'boolean') {
+          setShowArchived(saved.showArchived)
+        }
+        if (Array.isArray(saved.selectedTags)) {
+          const validIds = new Set<string>(OPERATIONAL_TAGS.map((t) => t.id))
+          setSelectedTags(
+            saved.selectedTags.filter((id: unknown): id is OperationalTagId =>
+              typeof id === 'string' && validIds.has(id)
+            )
+          )
+        }
         if (
           saved.filterAudit === 'TODOS' ||
           saved.filterAudit === 'PENDIENTES' ||
@@ -411,6 +507,9 @@ export function ArriendosManager({
           filterType,
           filterStatus,
           filterPaymentStatus,
+          filterIncompleteOnly,
+          showArchived,
+          selectedTags,
           filterAudit,
           pageSize,
         })
@@ -425,6 +524,9 @@ export function ArriendosManager({
     filterType,
     filterStatus,
     filterPaymentStatus,
+    filterIncompleteOnly,
+    showArchived,
+    selectedTags,
     filterAudit,
     pageSize,
   ])
@@ -595,22 +697,22 @@ export function ArriendosManager({
     }
   }
 
-  // Comprobar si un contrato tiene campos vacíos / incompletos (lógica original preservada)
+  // Comprobar si un contrato tiene campos vacíos / incompletos
   function isContractIncomplete(c: ContractItem): boolean {
-    if (c.status === 'Disponible' || c.status === 'Vendido') return false
-    return (
-      !c.tenantRut ||
-      !c.tenantPhone ||
-      !c.contractDate ||
-      !c.rol ||
-      c.tenantName === 'Sin Asignar' ||
-      c.tenantName === 'POR ASIGNAR'
-    )
+    return isContractIncompleteHelper(c)
   }
 
-  // Filtrado reactivo en cliente (lógica original 100% preservada)
+  function toggleOperationalTag(tagId: OperationalTagId) {
+    setSelectedTags((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]
+    )
+    setCurrentPage(1)
+  }
+
+  // Filtrado reactivo en cliente (incluye F3 archivadas/etiquetas y F31 datos incompletos)
   const filteredContracts = useMemo(() => {
     return contracts.filter((c) => {
+      if (showArchived && !isArchivedProperty(c)) return false
       if (filterCompany !== 'TODAS' && c.company?.code !== filterCompany) return false
       if (filterBuilding !== 'TODOS' && c.building !== filterBuilding) return false
       if (filterType !== 'TODOS' && c.propertyType !== filterType) return false
@@ -621,9 +723,17 @@ export function ArriendosManager({
         if (pStatus !== filterPaymentStatus) return false
       }
 
-      if (filterIncompleteOnly && !isContractIncomplete(c)) return false
+      if (filterIncompleteOnly && !isContractIncompleteHelper(c)) return false
       if (filterAudit === 'REVISADOS' && !c.isAudited) return false
       if (filterAudit === 'PENDIENTES' && c.isAudited) return false
+
+      if (selectedTags.length > 0) {
+        const matchesAllTags = selectedTags.every((tagId) => {
+          const def = OPERATIONAL_TAGS.find((t) => t.id === tagId)
+          return def ? def.matches(c) : true
+        })
+        if (!matchesAllTags) return false
+      }
 
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase().trim()
@@ -654,6 +764,7 @@ export function ArriendosManager({
     })
   }, [
     contracts,
+    showArchived,
     filterCompany,
     filterBuilding,
     filterType,
@@ -661,6 +772,7 @@ export function ArriendosManager({
     filterPaymentStatus,
     filterIncompleteOnly,
     filterAudit,
+    selectedTags,
     searchTerm,
   ])
 
@@ -673,6 +785,9 @@ export function ArriendosManager({
     if (filterStatus !== 'TODOS') count++
     if (filterPaymentStatus !== 'TODOS') count++
     if (filterAudit !== 'TODOS') count++
+    if (filterIncompleteOnly) count++
+    if (showArchived) count++
+    count += selectedTags.length
     return count
   }, [
     searchTerm,
@@ -682,6 +797,9 @@ export function ArriendosManager({
     filterStatus,
     filterPaymentStatus,
     filterAudit,
+    filterIncompleteOnly,
+    showArchived,
+    selectedTags,
   ])
 
   function clearAllFilters() {
@@ -692,6 +810,9 @@ export function ArriendosManager({
     setFilterStatus('TODOS')
     setFilterPaymentStatus('TODOS')
     setFilterAudit('TODOS')
+    setFilterIncompleteOnly(false)
+    setShowArchived(false)
+    setSelectedTags([])
     setCurrentPage(1)
   }
 
@@ -726,18 +847,42 @@ export function ArriendosManager({
     })
   }
 
-  // KPIs (fórmulas originales 100% preservadas)
+  // KPIs + contadores de archivadas y etiquetas operativas
   const stats = useMemo(() => {
     const total = contracts.length
     const occupied = contracts.filter((c) => c.status === 'Ocupado').length
     const available = contracts.filter((c) => c.status === 'Disponible').length
-    const incomplete = contracts.filter((c) => isContractIncomplete(c)).length
+    const archived = contracts.filter((c) => isArchivedProperty(c)).length
+    const incomplete = contracts.filter((c) => isContractIncompleteHelper(c)).length
     const audited = contracts.filter((c) => c.isAudited).length
     const pendingAudit = total - audited
     const auditPct = total > 0 ? Math.round((audited / total) * 100) : 0
     const totalMonthlyIncome = contracts.reduce((sum, c) => sum + (c.totalRent || c.baseRent || 0), 0)
 
-    return { total, occupied, available, incomplete, audited, pendingAudit, auditPct, totalMonthlyIncome }
+    const tagCounts: Record<OperationalTagId, number> = {
+      pending_balance: 0,
+      incomplete_data: 0,
+      has_work_orders: 0,
+      audited: 0,
+      missing_contract_date: 0,
+      has_adjustment: 0,
+    }
+    for (const tag of OPERATIONAL_TAGS) {
+      tagCounts[tag.id] = contracts.filter((c) => tag.matches(c)).length
+    }
+
+    return {
+      total,
+      occupied,
+      available,
+      archived,
+      incomplete,
+      audited,
+      pendingAudit,
+      auditPct,
+      totalMonthlyIncome,
+      tagCounts,
+    }
   }, [contracts])
 
   const editingIndex = useMemo(() => {
@@ -809,9 +954,14 @@ export function ArriendosManager({
     })
   }
 
-  // Exportar a Excel (lógica y columnas originales 100% preservadas)
-  function exportToExcel() {
-    const exportData = filteredContracts.map((c) => {
+  // Exportar a Excel (F28: soporta exportar solo seleccionadas o vista filtrada completa)
+  function exportToExcel(onlySelected = false) {
+    const sourceContracts =
+      onlySelected && selectedIds.size > 0
+        ? contracts.filter((c) => selectedIds.has(c.id))
+        : filteredContracts
+
+    const exportData = sourceContracts.map((c) => {
       const totalAmount = c.latestVoucher?.totalMonth ?? c.totalRent
       const pendingBalance = c.latestVoucher?.pendingBalance ?? 0
       const paymentStatus =
@@ -841,7 +991,7 @@ export function ArriendosManager({
         RENOVACIÓN: c.renewalPeriod || '',
         'PRÓRROGA AUTOMÁTICA': c.autoRenewal !== false ? 'SÍ' : 'NO',
         'ARRIENDO BASE': c.baseRent,
-        '% REAJUSTE': c.adjustmentPercentage,
+        '% REAJUSTE': normalizePercentToDisplay(c.adjustmentPercentage),
         'REAJUSTE $': c.adjustmentAmount,
         'VALOR T': c.totalRent,
         'TOTAL A PAGAR': totalAmount,
@@ -862,9 +1012,18 @@ export function ArriendosManager({
     const ws = XLSX.utils.json_to_sheet(exportData)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Maestro Arriendos')
-    const fileName = `Maestro_Arriendos_NYS_${new Date().toISOString().split('T')[0]}.xlsx`
+    const dateStamp = new Date().toISOString().split('T')[0]
+    const fileName =
+      onlySelected && selectedIds.size > 0
+        ? `Seleccion_Arriendos_NYS_${dateStamp}.xlsx`
+        : `Maestro_Arriendos_NYS_${dateStamp}.xlsx`
     XLSX.writeFile(wb, fileName)
-    showMessage(`Excel exportado exitosamente (${exportData.length} registros)`, 'success')
+    showMessage(
+      onlySelected && selectedIds.size > 0
+        ? `Excel exportado exitosamente (${exportData.length} propiedades seleccionadas)`
+        : `Excel exportado exitosamente (${exportData.length} registros)`,
+      'success'
+    )
   }
 
   const activeColumnsCount = Object.values(visibleColumns).filter(Boolean).length
@@ -909,16 +1068,29 @@ export function ArriendosManager({
             }
           >
             <div className="space-y-0.5">
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportToExcel(true)
+                    setIsActionsOpen(false)
+                  }}
+                  className="adm-focus-ring flex w-full items-center gap-2.5 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left text-[13px] font-semibold text-[var(--adm-brand-text)] hover:bg-[var(--adm-brand-tint)] cursor-pointer transition-colors"
+                >
+                  <Download className="size-4" aria-hidden="true" />
+                  <span>Exportar seleccionadas ({selectedIds.size})</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
-                  exportToExcel()
+                  exportToExcel(false)
                   setIsActionsOpen(false)
                 }}
                 className="adm-focus-ring flex w-full items-center gap-2.5 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left text-[13px] font-medium text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)] cursor-pointer transition-colors"
               >
                 <Download className="size-4 text-[var(--adm-success-ink)]" aria-hidden="true" />
-                <span>Exportar Excel</span>
+                <span>Exportar vista filtrada ({filteredContracts.length})</span>
               </button>
               <Link
                 href="/admin/datos"
@@ -948,21 +1120,105 @@ export function ArriendosManager({
           <AdminButton
             type="button"
             variant="secondary"
-            onClick={exportToExcel}
-            title="Descargar propiedades filtradas en Excel"
+            onClick={() => exportToExcel(selectedIds.size > 0)}
+            title={
+              selectedIds.size > 0
+                ? `Descargar ${selectedIds.size} propiedades seleccionadas en Excel`
+                : `Descargar ${filteredContracts.length} propiedades filtradas en Excel`
+            }
           >
             <Download className="size-4 text-[var(--adm-ink-secondary)]" aria-hidden="true" />
-            <span>Descargar Excel</span>
+            <span>
+              {selectedIds.size > 0 ? `Descargar Excel (${selectedIds.size})` : 'Descargar Excel'}
+            </span>
           </AdminButton>
 
-          <AdminButton
-            type="button"
-            variant="subtle"
-            onClick={() => showMessage('Filtro por etiquetas de propiedades disponible', 'success')}
+          {/* F3: Filtro funcional de Etiquetas Operativas */}
+          <AdminPopover
+            open={isTagsOpen}
+            onOpenChange={setIsTagsOpen}
+            align="end"
+            trigger={
+              <AdminButton
+                type="button"
+                variant={selectedTags.length > 0 ? 'primary' : 'subtle'}
+                aria-expanded={isTagsOpen}
+                aria-label="Filtrar por etiquetas operativas"
+              >
+                <Tag
+                  className={cn(
+                    'size-3.5',
+                    selectedTags.length > 0 ? 'text-white' : 'text-[var(--adm-brand-text)]'
+                  )}
+                  aria-hidden="true"
+                />
+                <span>
+                  {selectedTags.length > 0 ? `Etiquetas (${selectedTags.length})` : 'Etiquetas'}
+                </span>
+              </AdminButton>
+            }
           >
-            <Tag className="size-3.5 text-[var(--adm-brand-text)]" aria-hidden="true" />
-            <span>Etiquetas</span>
-          </AdminButton>
+            <div className="w-72 p-1.5 space-y-1">
+              <div className="flex items-center justify-between border-b border-[var(--adm-border)] px-2 pb-1.5">
+                <span className="text-[12px] font-semibold text-[var(--adm-ink)]">
+                  Etiquetas operativas
+                </span>
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTags([])
+                      setCurrentPage(1)
+                    }}
+                    className="adm-focus-ring text-[11px] font-semibold text-[var(--adm-brand-text)] hover:underline cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
+              {OPERATIONAL_TAGS.map((tag) => {
+                const active = selectedTags.includes(tag.id)
+                const count = stats.tagCounts[tag.id]
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleOperationalTag(tag.id)}
+                    className={cn(
+                      'adm-focus-ring flex w-full items-start justify-between gap-2 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left transition-colors cursor-pointer',
+                      active
+                        ? 'bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)]'
+                        : 'text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border',
+                            active
+                              ? 'border-[var(--adm-brand)] bg-[var(--adm-brand)] text-white'
+                              : 'border-[var(--adm-border-control)] bg-[var(--adm-surface)]'
+                          )}
+                        >
+                          {active && <Check className="size-3" />}
+                        </span>
+                        <span className="truncate">{tag.label}</span>
+                      </div>
+                      <p className="mt-0.5 pl-5 text-[11px] text-[var(--adm-ink-secondary)] leading-snug">
+                        {tag.description}
+                      </p>
+                    </div>
+                    <span className="adm-tabular shrink-0 rounded-[var(--adm-radius-full)] bg-[var(--adm-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--adm-ink-secondary)]">
+                      {count}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </AdminPopover>
 
           <AdminButton type="button" variant="primary" onClick={() => setIsCreating(true)}>
             <Plus className="size-4" aria-hidden="true" />
@@ -1002,11 +1258,22 @@ export function ArriendosManager({
           label="Resultados en vista"
           value={filteredContracts.length}
           meta={
-            stats.incomplete > 0
-              ? `${stats.incomplete} con datos pendientes`
-              : 'Fichas completas'
+            filterIncompleteOnly
+              ? 'Filtrando fichas incompletas'
+              : stats.incomplete > 0
+                ? `${stats.incomplete} con datos pendientes`
+                : 'Fichas completas'
           }
           icon={<FileText className="size-4" />}
+          active={filterIncompleteOnly}
+          onClick={
+            stats.incomplete > 0 || filterIncompleteOnly
+              ? () => {
+                  setFilterIncompleteOnly((prev) => !prev)
+                  setCurrentPage(1)
+                }
+              : undefined
+          }
         />
       </div>
 
@@ -1128,16 +1395,27 @@ export function ArriendosManager({
               </span>
             </AdminButton>
 
-            {/* Ver archivadas (preservado) */}
+            {/* F3: Ver archivadas (Vendido / En Retiro) con filtro real */}
             <AdminButton
               type="button"
-              variant="ghost"
+              variant={showArchived ? 'subtle' : 'ghost'}
               size="sm"
-              onClick={() => setShowArchived(!showArchived)}
+              onClick={() => {
+                setShowArchived((prev) => !prev)
+                setCurrentPage(1)
+              }}
               aria-pressed={showArchived}
+              title="Mostrar solo propiedades archivadas (Vendido o En Retiro)"
             >
-              <Archive className="size-3.5" aria-hidden="true" />
-              <span>{showArchived ? 'Ver activas' : 'Ver archivadas'}</span>
+              <Archive
+                className={cn('size-3.5', showArchived && 'text-[var(--adm-brand-text)]')}
+                aria-hidden="true"
+              />
+              <span>
+                {showArchived
+                  ? `Archivadas (${stats.archived})`
+                  : `Ver archivadas (${stats.archived})`}
+              </span>
             </AdminButton>
 
             {/* Ayuda contextual accesible */}
@@ -1348,6 +1626,25 @@ export function ArriendosManager({
               )
             })}
 
+            {/* F31: Pill interactivo para filtrar propiedades con datos pendientes */}
+            <button
+              type="button"
+              aria-pressed={filterIncompleteOnly}
+              onClick={() => {
+                setFilterIncompleteOnly((prev) => !prev)
+                setCurrentPage(1)
+              }}
+              className={cn(
+                'adm-focus-ring inline-flex items-center gap-1.5 h-7 px-3 rounded-[var(--adm-radius-full)] text-[12px] font-semibold border transition-colors cursor-pointer',
+                filterIncompleteOnly
+                  ? 'bg-[var(--adm-warning-solid-bg)] text-[var(--adm-warning-solid-ink)] border-transparent'
+                  : 'bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] border-[var(--adm-border)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+              )}
+            >
+              <AlertCircle className="size-3.5" aria-hidden="true" />
+              <span>Datos pendientes ({stats.incomplete})</span>
+            </button>
+
             {activeFilterCount > 0 && (
               <AdminButton
                 type="button"
@@ -1402,9 +1699,30 @@ export function ArriendosManager({
               propiedades
             </span>
             {selectedIds.size > 0 && (
-              <AdminBadge tone="brand" shape="pill">
-                {selectedIds.size} seleccionadas
-              </AdminBadge>
+              <div className="inline-flex flex-wrap items-center gap-1.5">
+                <AdminBadge tone="brand" shape="pill">
+                  {selectedIds.size} seleccionadas
+                </AdminBadge>
+                <AdminButton
+                  type="button"
+                  variant="subtle"
+                  size="sm"
+                  onClick={() => exportToExcel(true)}
+                >
+                  <Download className="size-3.5 text-[var(--adm-brand-text)]" aria-hidden="true" />
+                  <span>Exportar selección</span>
+                </AdminButton>
+                <AdminButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedIds(new Set())}
+                  aria-label="Limpiar selección"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                  <span>Quitar selección</span>
+                </AdminButton>
+              </div>
             )}
           </div>
 
@@ -1501,7 +1819,26 @@ export function ArriendosManager({
                     <p className="mt-1 text-[13px] text-[var(--adm-ink-secondary)]">
                       Ajusta tu búsqueda o restablece los filtros para ver la cartera completa.
                     </p>
-                    {activeFilterCount > 0 && (
+                    {/* F31: Pill interactivo para filtrar propiedades con datos pendientes */}
+            <button
+              type="button"
+              aria-pressed={filterIncompleteOnly}
+              onClick={() => {
+                setFilterIncompleteOnly((prev) => !prev)
+                setCurrentPage(1)
+              }}
+              className={cn(
+                'adm-focus-ring inline-flex items-center gap-1.5 h-7 px-3 rounded-[var(--adm-radius-full)] text-[12px] font-semibold border transition-colors cursor-pointer',
+                filterIncompleteOnly
+                  ? 'bg-[var(--adm-warning-solid-bg)] text-[var(--adm-warning-solid-ink)] border-transparent'
+                  : 'bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] border-[var(--adm-border)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+              )}
+            >
+              <AlertCircle className="size-3.5" aria-hidden="true" />
+              <span>Datos pendientes ({stats.incomplete})</span>
+            </button>
+
+            {activeFilterCount > 0 && (
                       <div className="mt-4">
                         <AdminButton type="button" variant="secondary" onClick={clearAllFilters}>
                           <FilterX className="size-4" aria-hidden="true" />
@@ -1514,15 +1851,16 @@ export function ArriendosManager({
               ) : (
                 paginatedContracts.map((c) => {
                   const isSelected = selectedIds.has(c.id)
+                  const isSold = c.status === 'Vendido'
+                  const isInWithdrawal = c.status === 'En Retiro'
                   const isVacant =
                     c.status === 'Disponible' ||
                     !c.tenantName ||
                     c.tenantName.toLowerCase().includes('sin arrendatario')
-                  const paymentStatus = (c.latestVoucher?.paymentStatus || '').toLowerCase()
-                  const isExpired =
-                    paymentStatus.includes('expirado') ||
-                    paymentStatus.includes('atrasado') ||
-                    paymentStatus.includes('mora')
+                  const isIncomplete = isContractIncomplete(c)
+                  const voucherPaymentStatus = c.latestVoucher?.paymentStatus || ''
+                  const paymentStatusLower = voucherPaymentStatus.toLowerCase()
+                  const pendingBalance = c.latestVoucher?.pendingBalance ?? 0
                   const propertyTypeLower = (c.propertyType || '').toLowerCase()
                   const isParking =
                     propertyTypeLower.includes('estacion') || propertyTypeLower.includes('parking')
@@ -1532,6 +1870,30 @@ export function ArriendosManager({
                     propertyTypeLower.includes('oficina') || propertyTypeLower.includes('edificio')
 
                   const headline = formatPropertyHeadline(c.building, c.unitNumber)
+
+                  // F4: Estado real consolidado (nunca muestra AL DÍA si el voucher está Pendiente o Parcial)
+                  const resolvedStatusBadge: {
+                    label: string
+                    tone: 'success' | 'warning' | 'danger' | 'info' | 'purple' | 'neutral'
+                  } = isSold
+                    ? { label: 'VENDIDO', tone: 'purple' }
+                    : isVacant
+                      ? { label: 'VACANTE', tone: 'neutral' }
+                      : isInWithdrawal
+                        ? { label: 'EN RETIRO', tone: 'warning' }
+                        : paymentStatusLower === 'pagado'
+                          ? { label: 'AL DÍA', tone: 'success' }
+                          : paymentStatusLower === 'parcial'
+                            ? { label: 'PAGO PARCIAL', tone: 'warning' }
+                            : paymentStatusLower === 'saldo a favor'
+                              ? { label: 'SALDO A FAVOR', tone: 'info' }
+                              : paymentStatusLower.includes('expirado') ||
+                                  paymentStatusLower.includes('atrasado') ||
+                                  paymentStatusLower.includes('mora')
+                                ? { label: 'PAGO ATRASADO', tone: 'danger' }
+                                : paymentStatusLower === 'pendiente'
+                                  ? { label: 'PENDIENTE', tone: 'danger' }
+                                  : { label: 'SIN LIQUIDAR', tone: 'neutral' }
 
                   return (
                     <AdminTableRow key={c.id} selected={isSelected}>
@@ -1572,14 +1934,33 @@ export function ArriendosManager({
                         >
                           {headline}
                         </button>
-                        <div className="mt-0.5 text-[12px] text-[var(--adm-ink-secondary)]">
-                          Talca, Maule
+                        <div
+                          className={cn(
+                            'mt-0.5 text-[12px]',
+                            c.address?.trim()
+                              ? 'text-[var(--adm-ink-secondary)]'
+                              : 'italic text-[var(--adm-ink-muted)]'
+                          )}
+                        >
+                          {c.address?.trim() || 'Sin dirección registrada'}
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {!isVacant && (
-                            <AdminBadge tone="success" shape="pill">
-                              Propiedad OK
+                          {isIncomplete ? (
+                            <AdminBadge
+                              tone="warning"
+                              shape="soft"
+                              title="Falta completar RUT, teléfono, fecha de contrato o ROL"
+                            >
+                              <AlertCircle className="size-3" aria-hidden="true" />
+                              <span>Datos pendientes</span>
                             </AdminBadge>
+                          ) : (
+                            !isVacant &&
+                            !isSold && (
+                              <AdminBadge tone="success" shape="pill">
+                                Ficha completa
+                              </AdminBadge>
+                            )
                           )}
                           {c.isAudited && (
                             <AdminBadge
@@ -1643,11 +2024,18 @@ export function ArriendosManager({
                       </AdminTableCell>
 
                       <AdminTableCell>
-                        <div className="font-medium text-[var(--adm-ink)] line-clamp-1">
-                          {c.company?.name || 'Inversiones NyS'}
+                        <div
+                          className={cn(
+                            'font-medium line-clamp-1',
+                            c.company?.name
+                              ? 'text-[var(--adm-ink)]'
+                              : 'italic text-[var(--adm-ink-muted)]'
+                          )}
+                        >
+                          {c.company?.name || 'Sin empresa asignada'}
                         </div>
                         <div className="adm-mono mt-0.5 text-[12px] text-[var(--adm-ink-secondary)]">
-                          {c.company?.code || '79.815.650-0'}
+                          {c.company?.code || 'Sin código'}
                         </div>
                       </AdminTableCell>
 
@@ -1671,19 +2059,16 @@ export function ArriendosManager({
                       </AdminTableCell>
 
                       <AdminTableCell align="center">
-                        {isVacant ? (
-                          <AdminBadge tone="neutral" shape="pill" dot>
-                            VACANTE
+                        <div className="flex flex-col items-center gap-1">
+                          <AdminBadge tone={resolvedStatusBadge.tone} shape="pill" dot>
+                            {resolvedStatusBadge.label}
                           </AdminBadge>
-                        ) : isExpired ? (
-                          <AdminBadge tone="danger" shape="pill" dot>
-                            PAGO EXPIRADO
-                          </AdminBadge>
-                        ) : (
-                          <AdminBadge tone="success" shape="pill" dot>
-                            AL DÍA
-                          </AdminBadge>
-                        )}
+                          {!isVacant && !isSold && pendingBalance > 0 && (
+                            <span className="adm-tabular text-[11px] font-medium text-[var(--adm-warning-ink)]">
+                              Saldo: ${Math.round(pendingBalance).toLocaleString('es-CL')}
+                            </span>
+                          )}
+                        </div>
                       </AdminTableCell>
                     </AdminTableRow>
                   )
@@ -1767,7 +2152,26 @@ export function ArriendosManager({
                     <p className="text-[14px] font-medium text-[var(--adm-ink)]">
                       No se encontraron propiedades que coincidan con los filtros aplicados.
                     </p>
-                    {activeFilterCount > 0 && (
+                    {/* F31: Pill interactivo para filtrar propiedades con datos pendientes */}
+            <button
+              type="button"
+              aria-pressed={filterIncompleteOnly}
+              onClick={() => {
+                setFilterIncompleteOnly((prev) => !prev)
+                setCurrentPage(1)
+              }}
+              className={cn(
+                'adm-focus-ring inline-flex items-center gap-1.5 h-7 px-3 rounded-[var(--adm-radius-full)] text-[12px] font-semibold border transition-colors cursor-pointer',
+                filterIncompleteOnly
+                  ? 'bg-[var(--adm-warning-solid-bg)] text-[var(--adm-warning-solid-ink)] border-transparent'
+                  : 'bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] border-[var(--adm-border)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+              )}
+            >
+              <AlertCircle className="size-3.5" aria-hidden="true" />
+              <span>Datos pendientes ({stats.incomplete})</span>
+            </button>
+
+            {activeFilterCount > 0 && (
                       <div className="mt-4">
                         <AdminButton type="button" variant="secondary" onClick={clearAllFilters}>
                           <FilterX className="size-4" aria-hidden="true" />
@@ -1991,7 +2395,7 @@ export function ArriendosManager({
                           className="text-[var(--adm-ink-secondary)]"
                         >
                           {c.adjustmentPercentage
-                            ? `${(c.adjustmentPercentage * 100).toFixed(1)}%`
+                            ? `${normalizePercentToDisplay(c.adjustmentPercentage).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`
                             : '—'}
                         </AdminTableCell>
                       )}

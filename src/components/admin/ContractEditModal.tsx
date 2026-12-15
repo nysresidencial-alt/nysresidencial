@@ -46,6 +46,7 @@ import {
 import {
   getClassificationCode,
   normalizeAdjustmentCategory,
+  normalizePercentToDisplay,
 } from '@/lib/rent-adjustments'
 import {
   WorkOrderPdfData,
@@ -63,6 +64,7 @@ import {
   AdminInput,
   AdminSelect,
   AdminTooltip,
+  useAdminToast,
   type AdminBadgeProps,
 } from '@/components/admin/ui'
 import { cn } from '@/lib/utils'
@@ -657,6 +659,7 @@ export function ContractEditModal({
   const idPrefix = useId()
   const formId = `${idPrefix}-contract-edit-form`
   const isEditing = Boolean(contract)
+  const { notify } = useAdminToast()
 
   // Alternativa reversible: Panel lateral amplio (predeterminado) vs Modal clásico centrado
   const presentation = useSyncExternalStore(
@@ -679,14 +682,15 @@ export function ContractEditModal({
   )
   const [previewWorkOrder, setPreviewWorkOrder] = useState<ContractWorkOrderSummary | null>(null)
   const [isTogglingAudit, setIsTogglingAudit] = useState(false)
+  const [auditError, setAuditError] = useState<string | null>(null)
 
   // Versión para remount limpio de subformularios memoizados al descartar cambios
   const [draftVersion, setDraftVersion] = useState(0)
 
-  // Inmueble
+  // Inmueble (preserva building vacío en edición sin sobrescribir con buildings[0])
   const [companyId, setCompanyId] = useState(contract?.companyId || companies[0]?.id || '')
   const [managementCompanyId, setManagementCompanyId] = useState(contract?.managementCompanyId || '')
-  const [building, setBuilding] = useState(contract?.building || buildings[0] || 'AMALFI')
+  const [building, setBuilding] = useState(contract ? (contract.building ?? '') : '')
   const [unitNumber, setUnitNumber] = useState(contract?.unitNumber || '')
   const [propertyType, setPropertyType] = useState(contract?.propertyType || 'Departamento')
   const [rol, setRol] = useState(contract?.rol || '')
@@ -769,8 +773,9 @@ export function ContractEditModal({
   const [paymentDueDay, setPaymentDueDay] = useState(
     contract?.paymentDueDay ? String(contract.paymentDueDay) : ''
   )
-  const [adjustmentPercent, setAdjustmentPercent] = useState(
-    contract?.adjustmentPercentage !== undefined ? contract.adjustmentPercentage.toString() : '0'
+  // F9: mostrar y editar % Reajuste como porcentaje legible (ej: 3 = 3%, se guarda como 0.03 en BD)
+  const [adjustmentPercent, setAdjustmentPercent] = useState(() =>
+    String(normalizePercentToDisplay(contract?.adjustmentPercentage))
   )
   const [adjustmentAmount, setAdjustmentAmount] = useState(formatClpInput(contract?.adjustmentAmount))
   const [totalRent, setTotalRent] = useState(formatClpInput(contract?.totalRent))
@@ -914,7 +919,7 @@ export function ContractEditModal({
   function resetAllFieldsFromContract(source?: ContractItem | null) {
     const nextCompanyId = source?.companyId || companies[0]?.id || ''
     const nextMgmtId = source?.managementCompanyId || ''
-    const nextBuilding = source?.building || buildings[0] || 'AMALFI'
+    const nextBuilding = source ? (source.building ?? '') : ''
     const nextUnit = source?.unitNumber || ''
     const nextType = source?.propertyType || 'Departamento'
     const nextRol = source?.rol || ''
@@ -952,8 +957,7 @@ export function ContractEditModal({
     const nextAdjType = getClassificationCode(source?.adjustmentType, source?.adjustmentFrequency)
     const nextAdjFreq = source?.adjustmentFrequency || ''
     const nextDueDay = source?.paymentDueDay ? String(source.paymentDueDay) : ''
-    const nextAdjPct =
-      source?.adjustmentPercentage !== undefined ? source.adjustmentPercentage.toString() : '0'
+    const nextAdjPct = String(normalizePercentToDisplay(source?.adjustmentPercentage))
     const nextAdjAmt = formatClpInput(source?.adjustmentAmount)
     const nextTotalRent = formatClpInput(source?.totalRent)
     const nextGuarantee = formatClpInput(source?.guaranteeAmount)
@@ -1146,14 +1150,14 @@ export function ContractEditModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  // Recalcular reajuste y total (mantiene exactamente la lógica existente)
+  // F9/F20: Recalcular reajuste y total usando porcentaje legible (3 = 3% -> 0.03)
   function handleRecalculate() {
     const base = parseClp(baseRent)
     const pct = parseFloat(adjustmentPercent) || 0
     let adj = parseClp(adjustmentAmount)
 
     if (pct > 0) {
-      adj = Math.round(base * pct)
+      adj = Math.round(base * (pct / 100))
       setAdjustmentAmount(formatClpInput(adj))
     }
 
@@ -1161,20 +1165,68 @@ export function ContractEditModal({
     setTotalRent(formatClpInput(tot))
   }
 
+  function handleBaseRentChange(rawValue: string) {
+    const formatted = formatClpInput(rawValue)
+    setBaseRent(formatted)
+    const base = parseClp(formatted)
+    const pct = parseFloat(adjustmentPercent) || 0
+    const adj = pct > 0 ? Math.round(base * (pct / 100)) : parseClp(adjustmentAmount)
+    if (pct > 0) {
+      setAdjustmentAmount(formatClpInput(adj))
+    }
+    setTotalRent(formatClpInput(base + adj))
+  }
+
+  function handleAdjustmentPercentChange(rawValue: string) {
+    setAdjustmentPercent(rawValue)
+    const base = parseClp(baseRent)
+    const pct = parseFloat(rawValue)
+    if (Number.isFinite(pct) && pct >= 0) {
+      const adj = pct > 0 ? Math.round(base * (pct / 100)) : 0
+      setAdjustmentAmount(formatClpInput(adj))
+      setTotalRent(formatClpInput(base + adj))
+    }
+  }
+
+  function handleAdjustmentAmountChange(rawValue: string) {
+    const formatted = formatClpInput(rawValue)
+    setAdjustmentAmount(formatted)
+    const base = parseClp(baseRent)
+    const adj = parseClp(formatted)
+    setTotalRent(formatClpInput(base + adj))
+  }
+
+  // F2: Feedback explícito ante error o excepción en auditoría rápida
   async function handleQuickAuditToggle(nextAudited: boolean) {
     if (!contract) return
     setIsTogglingAudit(true)
-    const res = await toggleContractAudit(contract.id, nextAudited)
-    setIsTogglingAudit(false)
-    if (res?.success) {
-      setIsAudited(Boolean(res.isAudited))
-      onSaved({
-        ...contract,
-        isAudited: res.isAudited,
-        auditedAt: res.auditedAt,
-        auditedBy: res.auditedBy,
-        auditNotes: res.auditNotes,
-      })
+    setAuditError(null)
+    try {
+      const res = await toggleContractAudit(contract.id, nextAudited)
+      if (res?.success) {
+        setIsAudited(Boolean(res.isAudited))
+        onSaved({
+          ...contract,
+          isAudited: res.isAudited,
+          auditedAt: res.auditedAt,
+          auditedBy: res.auditedBy,
+          auditNotes: res.auditNotes,
+        })
+      } else {
+        const msg =
+          ('error' in res && res.error) || 'No se pudo actualizar el estado de auditoría.'
+        setAuditError(msg)
+        notify(msg, 'error')
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Error inesperado al actualizar el estado de auditoría.'
+      setAuditError(msg)
+      notify(msg, 'error')
+    } finally {
+      setIsTogglingAudit(false)
     }
   }
 
@@ -1182,8 +1234,8 @@ export function ContractEditModal({
     setIsSaving(true)
     setError(null)
 
-    if (!building.trim()) {
-      setError('El edificio o denominación del inmueble es obligatorio.')
+    if (!building.trim() && !unitNumber.trim()) {
+      setError('Debes ingresar al menos el edificio o el número de unidad del inmueble.')
       setActiveTab('inmueble')
       setIsSaving(false)
       return
@@ -1259,7 +1311,8 @@ export function ContractEditModal({
             ? 'Cada 12 meses'
             : adjustmentFrequency.trim() || null,
       paymentDueDay: paymentDueDay ? parseInt(paymentDueDay, 10) || null : null,
-      adjustmentPercentage: parseFloat(adjustmentPercent) || 0,
+      adjustmentPercentage:
+        Math.round((((parseFloat(adjustmentPercent) || 0) / 100) * 1000000)) / 1000000,
       adjustmentAmount: parseClp(adjustmentAmount),
       totalRent: parseClp(totalRent),
       guaranteeAmount: guaranteeAmount.trim() ? parseClp(guaranteeAmount) : null,
@@ -1592,7 +1645,7 @@ export function ContractEditModal({
         }
         subtitle={
           <span>
-            {contract?.company?.name || 'Inversiones NyS'} · Tipo:{' '}
+            {contract?.company?.name || 'Sin empresa asignada'} · Tipo:{' '}
             {contract?.propertyType || propertyType}
           </span>
         }
@@ -1624,10 +1677,10 @@ export function ContractEditModal({
                         <span aria-hidden="true">·</span>
                         <span className="font-semibold text-[var(--adm-success-ink)]">
                           +${Math.round(contract.adjustmentAmount).toLocaleString('es-CL')} (
-                          {contract.adjustmentPercentage > 1
-                            ? `${contract.adjustmentPercentage.toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`
-                            : `${(contract.adjustmentPercentage * 100).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`}{' '}
-                          reajuste)
+                          {normalizePercentToDisplay(contract.adjustmentPercentage).toLocaleString('es-CL', {
+                            maximumFractionDigits: 2,
+                          })}
+                          % reajuste)
                         </span>
                       </>
                     )}
@@ -1744,6 +1797,16 @@ export function ContractEditModal({
               </AdminButton>
             </div>
 
+            {auditError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-[var(--adm-radius-md)] border border-[var(--adm-danger-border)] bg-[var(--adm-danger-bg)] p-3 text-[13px] font-medium text-[var(--adm-danger-ink)]"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{auditError}</span>
+              </div>
+            )}
+
             {/* Cuadrícula 2x2 de Secciones de la Ficha */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {/* SECCIÓN 1: INMUEBLE */}
@@ -1768,7 +1831,11 @@ export function ContractEditModal({
                     className="border-t border-[var(--adm-border-subtle)] pt-2.5"
                     label="Empresa Propietaria"
                     emphasis
-                    value={`${contract.company?.name || 'Inversiones NyS'}${contract.company?.code ? ` (${contract.company.code})` : ''}`}
+                    value={
+                      contract.company?.name
+                        ? `${contract.company.name}${contract.company.code ? ` (${contract.company.code})` : ''}`
+                        : 'Sin empresa asignada'
+                    }
                   />
                   <ViewField
                     colSpan2
@@ -1858,11 +1925,7 @@ export function ContractEditModal({
                     label="% Reajuste"
                     mono
                     emphasis
-                    value={
-                      contract.adjustmentPercentage > 1
-                        ? `${contract.adjustmentPercentage.toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`
-                        : `${(contract.adjustmentPercentage * 100).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`
-                    }
+                    value={`${normalizePercentToDisplay(contract.adjustmentPercentage).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`}
                   />
                   <ViewField
                     label="Reajuste ($)"
@@ -2429,7 +2492,7 @@ export function ContractEditModal({
                     onChange={setBuilding}
                     options={buildings}
                     placeholder="Selecciona o escribe edificio..."
-                    required
+                    required={!unitNumber.trim()}
                   />
 
                   <AdminFormField
@@ -2799,14 +2862,26 @@ export function ContractEditModal({
                       </AdminSelect>
                     </AdminFormField>
 
-                    <ComboboxCustom
-                      id={`${idPrefix}-status-custom`}
+                    {/* F18: Selector estricto de estado canónico (evita texto libre inconsistente) */}
+                    <AdminFormField
                       label="Estado de la Propiedad"
-                      value={status}
-                      onChange={setStatus}
-                      options={STATUS_OPTIONS}
-                      placeholder="Selecciona estado..."
-                    />
+                      id={`${idPrefix}-status-select`}
+                    >
+                      <AdminSelect
+                        id={`${idPrefix}-status-select`}
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value)}
+                      >
+                        {!STATUS_OPTIONS.includes(status) && status.trim() !== '' && (
+                          <option value={status}>{status} (heredado)</option>
+                        )}
+                        {STATUS_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </AdminSelect>
+                    </AdminFormField>
 
                     <AdminFormField label="Nuevo Asignatario" id={`${idPrefix}-new-assignee`}>
                       <AdminInput
@@ -2960,7 +3035,7 @@ export function ContractEditModal({
                           type="text"
                           inputMode="numeric"
                           value={baseRent}
-                          onChange={(e) => setBaseRent(formatClpInput(e.target.value))}
+                          onChange={(e) => handleBaseRentChange(e.target.value)}
                           placeholder="0"
                           className="adm-tabular pl-7 font-semibold"
                         />
@@ -2968,17 +3043,27 @@ export function ContractEditModal({
                     </AdminFormField>
 
                     <AdminFormField
-                      label="% Reajuste (ej: 0.03 = 3%)"
+                      label="% Reajuste (%)"
                       id={`${idPrefix}-adjustment-percent`}
+                      hint="Ej: 3 para 3% (recalcula automático)"
                     >
-                      <AdminInput
-                        id={`${idPrefix}-adjustment-percent`}
-                        type="number"
-                        step="0.0001"
-                        value={adjustmentPercent}
-                        onChange={(e) => setAdjustmentPercent(e.target.value)}
-                        className="adm-tabular"
-                      />
+                      <div className="relative">
+                        <AdminInput
+                          id={`${idPrefix}-adjustment-percent`}
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={adjustmentPercent}
+                          onChange={(e) => handleAdjustmentPercentChange(e.target.value)}
+                          className="adm-tabular pr-7"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] font-semibold text-[var(--adm-ink-muted)]"
+                        >
+                          %
+                        </span>
+                      </div>
                     </AdminFormField>
 
                     <AdminFormField
@@ -2997,7 +3082,7 @@ export function ContractEditModal({
                           type="text"
                           inputMode="numeric"
                           value={adjustmentAmount}
-                          onChange={(e) => setAdjustmentAmount(formatClpInput(e.target.value))}
+                          onChange={(e) => handleAdjustmentAmountChange(e.target.value)}
                           placeholder="0"
                           className="adm-tabular pl-7"
                         />
