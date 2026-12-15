@@ -1,17 +1,11 @@
 'use client'
 
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import {
-  Search,
   Building,
-  User,
   Plus,
-  Edit,
   Trash2,
-  AlertCircle,
-  CheckCircle2,
-  Filter,
   FileSpreadsheet,
   Phone,
   Mail,
@@ -19,32 +13,56 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
+  ChevronsLeft,
+  ChevronsRight,
   SlidersHorizontal,
-  X,
   RotateCcw,
   Download,
   DollarSign,
-  ShieldAlert,
   Tag,
-  Copy,
-  MoreVertical,
   HelpCircle,
   Archive,
   Building2,
   Warehouse,
   Car,
   ChevronDown,
-  Info,
   Pencil,
   FileText,
-  Eye,
   ClipboardCheck,
   Wrench,
+  LayoutList,
+  Table2,
+  Rows3,
+  Rows4,
+  FilterX,
+  MoreHorizontal,
+  AlertCircle,
+  X,
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { ContractEditModal, ContractItem } from './ContractEditModal'
 import { deleteContractRecord, changeContractStatus } from '@/app/admin/arriendos/actions'
+import { normalizePercentToDisplay } from '@/lib/rent-adjustments'
+import { useAdminTheme } from '@/components/admin/AdminThemeProvider'
+import {
+  AdminBadge,
+  AdminButton,
+  AdminConfirmDialog,
+  AdminDialog,
+  AdminKpiCard,
+  AdminPopover,
+  AdminSearchInput,
+  AdminSelect,
+  AdminTable,
+  AdminTableBody,
+  AdminTableCell,
+  AdminTableHead,
+  AdminTableHeader,
+  AdminTableRow,
+  AdminTooltip,
+  useAdminToast,
+} from '@/components/admin/ui'
+import { cn } from '@/lib/utils'
 
 interface ArriendosManagerProps {
   initialContracts: ContractItem[]
@@ -98,7 +116,49 @@ export const ALL_COLUMNS: ColumnDefinition[] = [
   { key: 'acciones', label: 'Acciones', group: 'Estados', defaultVisible: true },
 ]
 
+type ColumnPresetId = 'predeterminado' | 'recaudacion' | 'auditoria' | 'completa'
+
+const COLUMN_PRESETS: { id: ColumnPresetId; label: string; keys: string[] | 'default' | 'all' }[] = [
+  { id: 'predeterminado', label: 'Predeterminado', keys: 'default' },
+  {
+    id: 'recaudacion',
+    label: 'Recaudación',
+    keys: [
+      'inmueble',
+      'empresa',
+      'arrendatario',
+      'arriendoBase',
+      'valorT',
+      'total',
+      'saldoPendiente',
+      'estadoPago',
+      'acciones',
+    ],
+  },
+  {
+    id: 'auditoria',
+    label: 'Auditoría',
+    keys: [
+      'inmueble',
+      'tipo',
+      'rol',
+      'empresa',
+      'arrendatario',
+      'rut',
+      'fechaContrato',
+      'renovacion',
+      'valorT',
+      'estadoPropiedad',
+      'acciones',
+    ],
+  },
+  { id: 'completa', label: 'Completa (25)', keys: 'all' },
+]
+
 const STORAGE_KEY = 'nys_arriendos_visible_columns_v3'
+const VIEW_FORMAT_STORAGE_KEY = 'nys_arriendos_view_format_v1'
+const FILTERS_STORAGE_KEY = 'nys_arriendos_filters_v1'
+const VIEW_PREFS_EVENT = 'nys-arriendos-prefs-change'
 
 function getDefaultVisibleColumns(): Record<string, boolean> {
   const map: Record<string, boolean> = {}
@@ -108,6 +168,163 @@ function getDefaultVisibleColumns(): Record<string, boolean> {
   return map
 }
 
+function buildColumnsForPreset(preset: ColumnPresetId): Record<string, boolean> {
+  const found = COLUMN_PRESETS.find((p) => p.id === preset)
+  if (!found || found.keys === 'default') return getDefaultVisibleColumns()
+  const map: Record<string, boolean> = {}
+  if (found.keys === 'all') {
+    ALL_COLUMNS.forEach((c) => {
+      map[c.key] = true
+    })
+    return map
+  }
+  const keySet = new Set(found.keys)
+  ALL_COLUMNS.forEach((c) => {
+    map[c.key] = keySet.has(c.key)
+  })
+  return map
+}
+
+function detectMatchingPreset(cols: Record<string, boolean>): ColumnPresetId | null {
+  for (const preset of COLUMN_PRESETS) {
+    const expected = buildColumnsForPreset(preset.id)
+    const matches = ALL_COLUMNS.every((c) => Boolean(cols[c.key]) === Boolean(expected[c.key]))
+    if (matches) return preset.id
+  }
+  return null
+}
+
+function subscribeViewPrefs(callback: () => void) {
+  window.addEventListener(VIEW_PREFS_EVENT, callback)
+  window.addEventListener('storage', callback)
+  return () => {
+    window.removeEventListener(VIEW_PREFS_EVENT, callback)
+    window.removeEventListener('storage', callback)
+  }
+}
+
+function readStoredViewFormat(): 'properties' | 'detailed' {
+  try {
+    const saved = localStorage.getItem(VIEW_FORMAT_STORAGE_KEY)
+    if (saved === 'properties' || saved === 'detailed') return saved
+  } catch {
+    // Ignorar
+  }
+  return 'properties'
+}
+
+const DEFAULT_COLUMNS_JSON = JSON.stringify(getDefaultVisibleColumns())
+
+function readStoredColumnsJson(): string {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved) return saved
+  } catch {
+    // Ignorar
+  }
+  return DEFAULT_COLUMNS_JSON
+}
+
+function formatPropertyHeadline(building?: string | null, unitNumber?: string | null) {
+  const parts = [building?.trim(), unitNumber?.trim()].filter(Boolean)
+  return parts.length > 0 ? parts.join(', ') : 'Sin dirección'
+}
+
+function getPropertyStatusTone(status: string): 'success' | 'info' | 'purple' | 'warning' {
+  if (status === 'Ocupado') return 'success'
+  if (status === 'Disponible') return 'info'
+  if (status === 'Vendido') return 'purple'
+  return 'warning'
+}
+
+function getPaymentStatusTone(
+  paymentStatus: string
+): 'success' | 'warning' | 'danger' | 'info' | 'purple' | 'neutral' {
+  const normalized = paymentStatus.toLowerCase()
+  if (normalized === 'pagado') return 'success'
+  if (normalized === 'parcial') return 'warning'
+  if (
+    normalized === 'pendiente' ||
+    normalized.includes('expirado') ||
+    normalized.includes('atrasado') ||
+    normalized.includes('mora')
+  ) {
+    return 'danger'
+  }
+  if (normalized === 'saldo a favor') return 'info'
+  if (normalized === 'disponible') return 'info'
+  if (normalized === 'vendido') return 'purple'
+  return 'neutral'
+}
+
+type OperationalTagId =
+  | 'has_work_orders'
+  | 'incomplete_data'
+  | 'pending_balance'
+  | 'audited'
+  | 'missing_contract_date'
+  | 'has_adjustment'
+
+function isArchivedProperty(c: ContractItem): boolean {
+  return c.status === 'Vendido' || c.status === 'En Retiro'
+}
+
+function isContractIncompleteHelper(c: ContractItem): boolean {
+  if (c.status === 'Disponible' || c.status === 'Vendido') return false
+  return (
+    !c.tenantRut ||
+    !c.tenantPhone ||
+    !c.contractDate ||
+    !c.rol ||
+    c.tenantName === 'Sin Asignar' ||
+    c.tenantName === 'POR ASIGNAR'
+  )
+}
+
+const OPERATIONAL_TAGS: {
+  id: OperationalTagId
+  label: string
+  description: string
+  matches: (c: ContractItem) => boolean
+}[] = [
+  {
+    id: 'pending_balance',
+    label: 'Con saldo pendiente',
+    description: 'Voucher vigente con saldo por cobrar > $0',
+    matches: (c) => (c.latestVoucher?.pendingBalance ?? 0) > 0,
+  },
+  {
+    id: 'incomplete_data',
+    label: 'Datos pendientes',
+    description: 'Falta RUT, teléfono, fecha contrato o ROL',
+    matches: (c) => isContractIncompleteHelper(c),
+  },
+  {
+    id: 'has_work_orders',
+    label: 'Con Órdenes de Trabajo',
+    description: 'Propiedades con mantenciones vinculadas',
+    matches: (c) => (c.workOrders?.length ?? 0) > 0,
+  },
+  {
+    id: 'audited',
+    label: 'Auditadas físicamente',
+    description: 'Contrato validado contra documento físico',
+    matches: (c) => Boolean(c.isAudited),
+  },
+  {
+    id: 'missing_contract_date',
+    label: 'Sin fecha de contrato',
+    description: 'No registra fecha de inicio contractual',
+    matches: (c) => !c.contractDate,
+  },
+  {
+    id: 'has_adjustment',
+    label: 'Con reajuste activo',
+    description: 'Registra porcentaje o monto de reajuste',
+    matches: (c) => (c.adjustmentAmount || 0) > 0 || (c.adjustmentPercentage || 0) > 0,
+  },
+]
+
 export function ArriendosManager({
   initialContracts,
   companies,
@@ -115,68 +332,227 @@ export function ArriendosManager({
   buildings,
   isSuperadmin,
 }: ArriendosManagerProps) {
+  const { tableDensity, setTableDensity } = useAdminTheme()
+  const { notify } = useAdminToast()
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
+
   const [contracts, setContracts] = useState<ContractItem[]>(initialContracts)
   const [editingContract, setEditingContract] = useState<ContractItem | null>(null)
   const [modalInitialMode, setModalInitialMode] = useState<'view' | 'edit'>('view')
   const [isCreating, setIsCreating] = useState(false)
-  const [viewFormat, setViewFormat] = useState<'properties' | 'detailed'>('properties')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [isActionsOpen, setIsActionsOpen] = useState(false)
+  const [isTagsOpen, setIsTagsOpen] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
+  const [selectedTags, setSelectedTags] = useState<OperationalTagId[]>([])
   const [modalInitialTab, setModalInitialTab] = useState<'inmueble' | 'arrendatario' | 'valores'>('inmueble')
   const [statusMenuContractId, setStatusMenuContractId] = useState<string | null>(null)
+  const [showColumnModal, setShowColumnModal] = useState(false)
 
+  // Confirmaciones visuales accesibles (preservando exactamente las acciones originales)
+  const [confirmState, setConfirmState] = useState<{
+    title: string
+    description: string
+    confirmLabel: string
+    variant: 'warning' | 'destructive'
+    onConfirm: () => Promise<void>
+  } | null>(null)
+  const [isConfirmLoading, setIsConfirmLoading] = useState(false)
+
+  // Preferencias persistidas sin setState-in-effect
+  const viewFormat = useSyncExternalStore<'properties' | 'detailed'>(
+    subscribeViewPrefs,
+    readStoredViewFormat,
+    () => 'properties'
+  )
+
+  const setViewFormat = (next: 'properties' | 'detailed') => {
+    try {
+      localStorage.setItem(VIEW_FORMAT_STORAGE_KEY, next)
+    } catch {
+      // Ignorar
+    }
+    window.dispatchEvent(new Event(VIEW_PREFS_EVENT))
+  }
+
+  const storedColumnsJson = useSyncExternalStore(
+    subscribeViewPrefs,
+    readStoredColumnsJson,
+    () => DEFAULT_COLUMNS_JSON
+  )
+
+  const visibleColumns = useMemo<Record<string, boolean>>(() => {
+    const defaults = getDefaultVisibleColumns()
+    try {
+      const parsed = JSON.parse(storedColumnsJson)
+      if (parsed && typeof parsed === 'object') {
+        return { ...defaults, ...parsed }
+      }
+    } catch {
+      // Ignorar
+    }
+    return defaults
+  }, [storedColumnsJson])
+
+  function persistVisibleColumns(updated: Record<string, boolean>) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
+    } catch {
+      // Ignorar
+    }
+    window.dispatchEvent(new Event(VIEW_PREFS_EVENT))
+  }
+
+  function toggleColumn(key: string) {
+    persistVisibleColumns({ ...visibleColumns, [key]: !visibleColumns[key] })
+  }
+
+  function applyColumnPreset(presetId: ColumnPresetId) {
+    persistVisibleColumns(buildColumnsForPreset(presetId))
+  }
+
+  function resetColumns() {
+    persistVisibleColumns(getDefaultVisibleColumns())
+  }
+
+  function setAllColumns(visible: boolean) {
+    const updated: Record<string, boolean> = {}
+    ALL_COLUMNS.forEach((c) => {
+      if (!visible && c.key === 'acciones') {
+        updated[c.key] = true
+      } else {
+        updated[c.key] = visible
+      }
+    })
+    persistVisibleColumns(updated)
+  }
+
+  // Filtros (con persistencia en sessionStorage para conservar contexto entre recargas y vistas)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [filterCompany, setFilterCompany] = useState('TODAS')
+  const [filterBuilding, setFilterBuilding] = useState('TODOS')
+  const [filterType, setFilterType] = useState('TODOS')
+  const [filterStatus, setFilterStatus] = useState('TODOS')
+  const [filterPaymentStatus, setFilterPaymentStatus] = useState('TODOS')
+  const [filterIncompleteOnly, setFilterIncompleteOnly] = useState(false)
+  const [filterAudit, setFilterAudit] = useState<'TODOS' | 'PENDIENTES' | 'REVISADOS'>('TODOS')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
+
+  // Restaurar filtros guardados una sola vez en cliente si existen
+  const filtersRestoredRef = useRef(false)
+  const filtersHydratedRef = useRef(false)
   useEffect(() => {
-    if (!statusMenuContractId) return
-    function handleClickOutside() {
-      setStatusMenuContractId(null)
+    if (filtersRestoredRef.current) return
+    filtersRestoredRef.current = true
+    try {
+      const raw = sessionStorage.getItem(FILTERS_STORAGE_KEY)
+      if (!raw) {
+        filtersHydratedRef.current = true
+        return
+      }
+      const saved = JSON.parse(raw)
+      if (!saved || typeof saved !== 'object') {
+        filtersHydratedRef.current = true
+        return
+      }
+      queueMicrotask(() => {
+        if (typeof saved.searchTerm === 'string') setSearchTerm(saved.searchTerm)
+        if (typeof saved.filterCompany === 'string') setFilterCompany(saved.filterCompany)
+        if (typeof saved.filterBuilding === 'string') setFilterBuilding(saved.filterBuilding)
+        if (typeof saved.filterType === 'string') setFilterType(saved.filterType)
+        if (typeof saved.filterStatus === 'string') setFilterStatus(saved.filterStatus)
+        if (typeof saved.filterPaymentStatus === 'string') setFilterPaymentStatus(saved.filterPaymentStatus)
+        if (typeof saved.filterIncompleteOnly === 'boolean') {
+          setFilterIncompleteOnly(saved.filterIncompleteOnly)
+        }
+        if (typeof saved.showArchived === 'boolean') {
+          setShowArchived(saved.showArchived)
+        }
+        if (Array.isArray(saved.selectedTags)) {
+          const validIds = new Set<string>(OPERATIONAL_TAGS.map((t) => t.id))
+          setSelectedTags(
+            saved.selectedTags.filter((id: unknown): id is OperationalTagId =>
+              typeof id === 'string' && validIds.has(id)
+            )
+          )
+        }
+        if (
+          saved.filterAudit === 'TODOS' ||
+          saved.filterAudit === 'PENDIENTES' ||
+          saved.filterAudit === 'REVISADOS'
+        ) {
+          setFilterAudit(saved.filterAudit)
+        }
+        if (typeof saved.pageSize === 'number' && [10, 25, 50, 100].includes(saved.pageSize)) {
+          setPageSize(saved.pageSize)
+        }
+        filtersHydratedRef.current = true
+      })
+    } catch {
+      filtersHydratedRef.current = true
     }
-    document.addEventListener('click', handleClickOutside)
-    return () => document.removeEventListener('click', handleClickOutside)
-  }, [statusMenuContractId])
+  }, [])
 
-  async function handleQuickStatusChange(contract: ContractItem, newStatus: string) {
-    setStatusMenuContractId(null)
-    if (contract.status === newStatus) return
-
-    // Si pasa a Ocupado y la propiedad estaba vacante/disponible/vendida
-    if (newStatus === 'Ocupado') {
-      const isPlaceholder = ['disponible', 'vendido', 'por asignar', ''].includes(
-        (contract.tenantName || '').toLowerCase().trim()
-      )
-      if (isPlaceholder) {
-        setEditingContract({
-          ...contract,
-          status: 'Ocupado',
-          tenantName: '',
+  // Guardar filtros en sessionStorage al cambiar (solo después de hidratar)
+  useEffect(() => {
+    if (!filtersHydratedRef.current) return
+    try {
+      sessionStorage.setItem(
+        FILTERS_STORAGE_KEY,
+        JSON.stringify({
+          searchTerm,
+          filterCompany,
+          filterBuilding,
+          filterType,
+          filterStatus,
+          filterPaymentStatus,
+          filterIncompleteOnly,
+          showArchived,
+          selectedTags,
+          filterAudit,
+          pageSize,
         })
-        setModalInitialMode('edit')
-        setModalInitialTab('arrendatario')
-        showMessage(
-          `Para pasar ${contract.building} ${contract.unitNumber} a Ocupado, por favor ingresa los datos del nuevo arrendatario.`,
-          'success'
-        )
+      )
+    } catch {
+      // Ignorar
+    }
+  }, [
+    searchTerm,
+    filterCompany,
+    filterBuilding,
+    filterType,
+    filterStatus,
+    filterPaymentStatus,
+    filterIncompleteOnly,
+    showArchived,
+    selectedTags,
+    filterAudit,
+    pageSize,
+  ])
+
+  // Atajo de teclado "/" para enfocar el buscador rápidamente (cuando no se edita en un campo)
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
         return
       }
+      if (editingContract || isCreating || showColumnModal || confirmState) return
+      event.preventDefault()
+      searchInputRef.current?.focus()
     }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [editingContract, isCreating, showColumnModal, confirmState])
 
-    // Si pasa a Disponible o Vendido, confirmar que el arrendatario pasa al historial
-    if (newStatus === 'Disponible' || newStatus === 'Vendido') {
-      const hasRealTenant =
-        contract.tenantName &&
-        !['disponible', 'vendido', 'por asignar', ''].includes(
-          contract.tenantName.toLowerCase().trim()
-        )
+  function showMessage(text: string, type: 'success' | 'error') {
+    notify(text, type)
+  }
 
-      const confirmText = hasRealTenant
-        ? `¿Deseas marcar la propiedad ${contract.building} ${contract.unitNumber} como ${newStatus.toUpperCase()}?\n\nEl arrendatario actual (${contract.tenantName}) pasará automáticamente al historial de la ficha para que la propiedad quede limpia.`
-        : `¿Deseas marcar la propiedad ${contract.building} ${contract.unitNumber} como ${newStatus.toUpperCase()}?`
-
-      if (!window.confirm(confirmText)) {
-        return
-      }
-    }
-
+  async function executeQuickStatusChange(contract: ContractItem, newStatus: string) {
     const res = await changeContractStatus(contract.id, newStatus)
     if (res.error) {
       showMessage(res.error, 'error')
@@ -193,109 +569,66 @@ export function ArriendosManager({
         prev.map((item) => (item.id === contract.id ? { ...item, ...res.contract } : item))
       )
       showMessage(
-        `Propiedad ${contract.building} ${contract.unitNumber} actualizada a ${newStatus.toUpperCase()} exitosamente.`,
+        `Propiedad ${formatPropertyHeadline(contract.building, contract.unitNumber)} actualizada a ${newStatus.toUpperCase()} exitosamente.`,
         'success'
       )
     }
   }
 
-  function toggleSelectAll() {
-    if (selectedIds.size === paginatedContracts.length) {
-      setSelectedIds(new Set())
-    } else {
-      setSelectedIds(new Set(paginatedContracts.map((c) => c.id)))
-    }
-  }
+  async function handleQuickStatusChange(contract: ContractItem, newStatus: string) {
+    setStatusMenuContractId(null)
+    if (contract.status === newStatus) return
 
-  function toggleSelectId(id: string) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  // Columnas visibles personalizables
-  const [visibleColumns, setVisibleColumns] = useState<Record<string, boolean>>(getDefaultVisibleColumns)
-  const [showColumnModal, setShowColumnModal] = useState(false)
-
-  // Cargar preferencias guardadas en localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        setVisibleColumns((prev) => ({ ...prev, ...parsed }))
+    // Si pasa a Ocupado y la propiedad estaba vacante/disponible/vendida (lógica original preservada)
+    if (newStatus === 'Ocupado') {
+      const isPlaceholder = ['disponible', 'vendido', 'por asignar', ''].includes(
+        (contract.tenantName || '').toLowerCase().trim()
+      )
+      if (isPlaceholder) {
+        setEditingContract({
+          ...contract,
+          status: 'Ocupado',
+          tenantName: '',
+        })
+        setModalInitialMode('edit')
+        setModalInitialTab('arrendatario')
+        showMessage(
+          `Para pasar ${formatPropertyHeadline(contract.building, contract.unitNumber)} a Ocupado, ingresa los datos del nuevo arrendatario.`,
+          'success'
+        )
+        return
       }
-    } catch {
-      // Ignore
     }
-  }, [])
 
-  function toggleColumn(key: string) {
-    setVisibleColumns((prev) => {
-      const updated = { ...prev, [key]: !prev[key] }
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-      } catch {
-        // Ignore
-      }
-      return updated
-    })
-  }
+    // Si pasa a Disponible o Vendido, confirmar con diálogo accesible in-app
+    if (newStatus === 'Disponible' || newStatus === 'Vendido') {
+      const hasRealTenant =
+        contract.tenantName &&
+        !['disponible', 'vendido', 'por asignar', ''].includes(
+          contract.tenantName.toLowerCase().trim()
+        )
 
-  function resetColumns() {
-    const defaults = getDefaultVisibleColumns()
-    setVisibleColumns(defaults)
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults))
-    } catch {
-      // Ignore
+      const label = formatPropertyHeadline(contract.building, contract.unitNumber)
+      const description = hasRealTenant
+        ? `¿Deseas marcar la propiedad ${label} como ${newStatus.toUpperCase()}? El arrendatario actual (${contract.tenantName}) pasará automáticamente al historial de la ficha para que la propiedad quede limpia.`
+        : `¿Deseas marcar la propiedad ${label} como ${newStatus.toUpperCase()}?`
+
+      setConfirmState({
+        title: `Cambiar estado a ${newStatus}`,
+        description,
+        confirmLabel: `Marcar como ${newStatus}`,
+        variant: 'warning',
+        onConfirm: async () => {
+          await executeQuickStatusChange(contract, newStatus)
+        },
+      })
+      return
     }
+
+    await executeQuickStatusChange(contract, newStatus)
   }
 
-  function setAllColumns(visible: boolean) {
-    const updated: Record<string, boolean> = {}
-    ALL_COLUMNS.forEach((c) => {
-      // Mantener siempre acciones si se desmarca todo
-      if (!visible && c.key === 'acciones') {
-        updated[c.key] = true
-      } else {
-        updated[c.key] = visible
-      }
-    })
-    setVisibleColumns(updated)
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-    } catch {
-      // Ignore
-    }
-  }
-
-  // Filtros
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterCompany, setFilterCompany] = useState('TODAS')
-  const [filterBuilding, setFilterBuilding] = useState('TODOS')
-  const [filterType, setFilterType] = useState('TODOS')
-  const [filterStatus, setFilterStatus] = useState('TODOS')
-  const [filterPaymentStatus, setFilterPaymentStatus] = useState('TODOS')
-  const [filterIncompleteOnly, setFilterIncompleteOnly] = useState(false)
-  const [filterAudit, setFilterAudit] = useState<'TODOS' | 'PENDIENTES' | 'REVISADOS'>('TODOS')
-
-  // Paginación
-  const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(25)
-
-  // Mensajes
-  const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
-
-  function showMessage(text: string, type: 'success' | 'error') {
-    setMessage({ text, type })
-    setTimeout(() => setMessage(null), 4000)
-  }
-
-  // Opciones de filtro dependientes (en cascada)
+  // Opciones de filtro dependientes (en cascada — lógica original intacta)
   const availableBuildings = useMemo(() => {
     let pool = contracts
     if (filterCompany !== 'TODAS') {
@@ -366,32 +699,41 @@ export function ArriendosManager({
 
   // Comprobar si un contrato tiene campos vacíos / incompletos
   function isContractIncomplete(c: ContractItem): boolean {
-    if (c.status === 'Disponible' || c.status === 'Vendido') return false
-    return (
-      !c.tenantRut ||
-      !c.tenantPhone ||
-      !c.contractDate ||
-      !c.rol ||
-      c.tenantName === 'Sin Asignar' ||
-      c.tenantName === 'POR ASIGNAR'
-    )
+    return isContractIncompleteHelper(c)
   }
 
-  // Filtrado reactivo en cliente
+  function toggleOperationalTag(tagId: OperationalTagId) {
+    setSelectedTags((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]
+    )
+    setCurrentPage(1)
+  }
+
+  // Filtrado reactivo en cliente (incluye F3 archivadas/etiquetas y F31 datos incompletos)
   const filteredContracts = useMemo(() => {
     return contracts.filter((c) => {
+      if (showArchived && !isArchivedProperty(c)) return false
       if (filterCompany !== 'TODAS' && c.company?.code !== filterCompany) return false
       if (filterBuilding !== 'TODOS' && c.building !== filterBuilding) return false
       if (filterType !== 'TODOS' && c.propertyType !== filterType) return false
       if (filterStatus !== 'TODOS' && c.status !== filterStatus) return false
       if (filterPaymentStatus !== 'TODOS') {
-        const pStatus = c.latestVoucher?.paymentStatus || (c.status === 'Disponible' ? 'Disponible' : 'Pendiente')
+        const pStatus =
+          c.latestVoucher?.paymentStatus || (c.status === 'Disponible' ? 'Disponible' : 'Pendiente')
         if (pStatus !== filterPaymentStatus) return false
       }
 
-      if (filterIncompleteOnly && !isContractIncomplete(c)) return false
+      if (filterIncompleteOnly && !isContractIncompleteHelper(c)) return false
       if (filterAudit === 'REVISADOS' && !c.isAudited) return false
       if (filterAudit === 'PENDIENTES' && c.isAudited) return false
+
+      if (selectedTags.length > 0) {
+        const matchesAllTags = selectedTags.every((tagId) => {
+          const def = OPERATIONAL_TAGS.find((t) => t.id === tagId)
+          return def ? def.matches(c) : true
+        })
+        if (!matchesAllTags) return false
+      }
 
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase().trim()
@@ -422,6 +764,7 @@ export function ArriendosManager({
     })
   }, [
     contracts,
+    showArchived,
     filterCompany,
     filterBuilding,
     filterType,
@@ -429,47 +772,134 @@ export function ArriendosManager({
     filterPaymentStatus,
     filterIncompleteOnly,
     filterAudit,
+    selectedTags,
     searchTerm,
   ])
 
+  const activeFilterCount = useMemo(() => {
+    let count = 0
+    if (searchTerm.trim()) count++
+    if (filterCompany !== 'TODAS') count++
+    if (filterBuilding !== 'TODOS') count++
+    if (filterType !== 'TODOS') count++
+    if (filterStatus !== 'TODOS') count++
+    if (filterPaymentStatus !== 'TODOS') count++
+    if (filterAudit !== 'TODOS') count++
+    if (filterIncompleteOnly) count++
+    if (showArchived) count++
+    count += selectedTags.length
+    return count
+  }, [
+    searchTerm,
+    filterCompany,
+    filterBuilding,
+    filterType,
+    filterStatus,
+    filterPaymentStatus,
+    filterAudit,
+    filterIncompleteOnly,
+    showArchived,
+    selectedTags,
+  ])
+
+  function clearAllFilters() {
+    setSearchTerm('')
+    setFilterCompany('TODAS')
+    setFilterBuilding('TODOS')
+    setFilterType('TODOS')
+    setFilterStatus('TODOS')
+    setFilterPaymentStatus('TODOS')
+    setFilterAudit('TODOS')
+    setFilterIncompleteOnly(false)
+    setShowArchived(false)
+    setSelectedTags([])
+    setCurrentPage(1)
+  }
+
   // Paginación
   const totalPages = Math.ceil(filteredContracts.length / pageSize) || 1
+  const safeCurrentPage = Math.min(currentPage, totalPages)
   const paginatedContracts = useMemo(() => {
-    const start = (currentPage - 1) * pageSize
+    const start = (safeCurrentPage - 1) * pageSize
     return filteredContracts.slice(start, start + pageSize)
-  }, [filteredContracts, currentPage, pageSize])
+  }, [filteredContracts, safeCurrentPage, pageSize])
 
-  // KPIs
+  const rangeStart = filteredContracts.length === 0 ? 0 : (safeCurrentPage - 1) * pageSize + 1
+  const rangeEnd = Math.min(safeCurrentPage * pageSize, filteredContracts.length)
+
+  function toggleSelectAll() {
+    if (
+      paginatedContracts.length > 0 &&
+      paginatedContracts.every((c) => selectedIds.has(c.id))
+    ) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(paginatedContracts.map((c) => c.id)))
+    }
+  }
+
+  function toggleSelectId(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  // KPIs + contadores de archivadas y etiquetas operativas
   const stats = useMemo(() => {
     const total = contracts.length
     const occupied = contracts.filter((c) => c.status === 'Ocupado').length
     const available = contracts.filter((c) => c.status === 'Disponible').length
-    const incomplete = contracts.filter((c) => isContractIncomplete(c)).length
+    const archived = contracts.filter((c) => isArchivedProperty(c)).length
+    const incomplete = contracts.filter((c) => isContractIncompleteHelper(c)).length
     const audited = contracts.filter((c) => c.isAudited).length
     const pendingAudit = total - audited
     const auditPct = total > 0 ? Math.round((audited / total) * 100) : 0
     const totalMonthlyIncome = contracts.reduce((sum, c) => sum + (c.totalRent || c.baseRent || 0), 0)
 
-    return { total, occupied, available, incomplete, audited, pendingAudit, auditPct, totalMonthlyIncome }
+    const tagCounts: Record<OperationalTagId, number> = {
+      pending_balance: 0,
+      incomplete_data: 0,
+      has_work_orders: 0,
+      audited: 0,
+      missing_contract_date: 0,
+      has_adjustment: 0,
+    }
+    for (const tag of OPERATIONAL_TAGS) {
+      tagCounts[tag.id] = contracts.filter((c) => tag.matches(c)).length
+    }
+
+    return {
+      total,
+      occupied,
+      available,
+      archived,
+      incomplete,
+      audited,
+      pendingAudit,
+      auditPct,
+      totalMonthlyIncome,
+      tagCounts,
+    }
   }, [contracts])
 
-  // Índice actual en la lista filtrada (para navegación Anterior / Siguiente en el modal)
   const editingIndex = useMemo(() => {
     if (!editingContract) return -1
     return filteredContracts.findIndex((c) => c.id === editingContract.id)
   }, [editingContract, filteredContracts])
 
-  // Handlers
-  function handleSaved(updated: any) {
+  // Handlers de guardado y borrado (lógica original 100% preservada)
+  function handleSaved(updated: ContractItem) {
     setContracts((prev) => {
       const idx = prev.findIndex((c) => c.id === updated.id)
       if (idx >= 0) {
         const copy = [...prev]
         copy[idx] = { ...copy[idx], ...updated }
         return copy
-      } else {
-        return [updated, ...prev]
       }
+      return [updated, ...prev]
     })
     if (editingContract && updated.id === editingContract.id) {
       setEditingContract((prev) => (prev ? { ...prev, ...updated } : prev))
@@ -477,8 +907,7 @@ export function ArriendosManager({
     showMessage('Propiedad / Contrato guardado correctamente', 'success')
   }
 
-  function handleSaveAndNext(updated: any) {
-    // Capturar siguiente contrato antes de que el filtro pueda quitar el actual
+  function handleSaveAndNext(updated: ContractItem) {
     const nextItem =
       editingIndex >= 0 && editingIndex < filteredContracts.length - 1
         ? filteredContracts[editingIndex + 1]
@@ -497,48 +926,61 @@ export function ArriendosManager({
     if (nextItem) {
       setEditingContract(nextItem)
       setModalInitialMode('edit')
-      showMessage(`Guardado OK — Avanzando a ${nextItem.building} ${nextItem.unitNumber}`, 'success')
+      showMessage(
+        `Guardado OK — Avanzando a ${formatPropertyHeadline(nextItem.building, nextItem.unitNumber)}`,
+        'success'
+      )
     } else {
       setEditingContract(null)
       showMessage('¡Última propiedad de la lista guardada!', 'success')
     }
   }
 
-  async function handleDelete(contractId: string, label: string) {
-    if (!confirm(`¿Estás seguro de eliminar el registro de ${label}? Esta acción eliminará también sus liquidaciones asociadas.`)) {
-      return
-    }
-
-    const res = await deleteContractRecord(contractId)
-    if (res?.error) {
-      showMessage(res.error, 'error')
-    } else {
-      setContracts((prev) => prev.filter((c) => c.id !== contractId))
-      showMessage('Registro eliminado correctamente', 'success')
-    }
+  function handleDelete(contractId: string, label: string) {
+    setConfirmState({
+      title: 'Eliminar registro de propiedad',
+      description: `¿Estás seguro de eliminar el registro de ${label}? Esta acción eliminará también sus liquidaciones asociadas y no se puede deshacer.`,
+      confirmLabel: 'Eliminar registro',
+      variant: 'destructive',
+      onConfirm: async () => {
+        const res = await deleteContractRecord(contractId)
+        if (res?.error) {
+          showMessage(res.error, 'error')
+        } else {
+          setContracts((prev) => prev.filter((c) => c.id !== contractId))
+          showMessage('Registro eliminado correctamente', 'success')
+        }
+      },
+    })
   }
 
-  // Exportar a Excel
-  function exportToExcel() {
-    const exportData = filteredContracts.map((c) => {
+  // Exportar a Excel (F28: soporta exportar solo seleccionadas o vista filtrada completa)
+  function exportToExcel(onlySelected = false) {
+    const sourceContracts =
+      onlySelected && selectedIds.size > 0
+        ? contracts.filter((c) => selectedIds.has(c.id))
+        : filteredContracts
+
+    const exportData = sourceContracts.map((c) => {
       const totalAmount = c.latestVoucher?.totalMonth ?? c.totalRent
       const pendingBalance = c.latestVoucher?.pendingBalance ?? 0
-      const paymentStatus = c.latestVoucher?.paymentStatus ?? (c.status === 'Disponible' ? 'Disponible' : 'Pendiente')
+      const paymentStatus =
+        c.latestVoucher?.paymentStatus ?? (c.status === 'Disponible' ? 'Disponible' : 'Pendiente')
 
       return {
-        'EMPRESA': c.company?.code || '',
+        EMPRESA: c.company?.code || '',
         'NOMBRE EMPRESA': c.company?.name || '',
-        'ASIGNATARIO': c.newAssignee || '',
-        'EDIFICIO': c.building,
+        ASIGNATARIO: c.newAssignee || '',
+        EDIFICIO: c.building,
         'N° UNIDAD': c.unitNumber,
         'TIPO INMUEBLE': c.propertyType,
-        'ROL': c.rol || '',
-        'BODEGA': c.storageNumber || '',
-        'ESTACIONAMIENTO': c.parkingNumber || '',
-        'ARRENDATARIO': c.tenantName,
-        'RUT': c.tenantRut || '',
-        'TELÉFONO': c.tenantPhone || '',
-        'CORREO': c.tenantEmail || '',
+        ROL: c.rol || '',
+        BODEGA: c.storageNumber || '',
+        ESTACIONAMIENTO: c.parkingNumber || '',
+        ARRENDATARIO: c.tenantName,
+        RUT: c.tenantRut || '',
+        TELÉFONO: c.tenantPhone || '',
+        CORREO: c.tenantEmail || '',
         'REPRESENTANTE LEGAL': c.legalRepName || '',
         'RUT REP. LEGAL': c.legalRepRut || '',
         'CELULAR REP. LEGAL': c.legalRepPhone || '',
@@ -546,17 +988,17 @@ export function ArriendosManager({
           .map((ct) => [ct.name, ct.rut, ct.phone, ct.relation].filter(Boolean).join(' / '))
           .join(' | '),
         'FECHA CONTRATO': c.contractDate || '',
-        'RENOVACIÓN': c.renewalPeriod || '',
-        'PRÓRROGA AUTOMÁTICA': (c as any).autoRenewal !== false ? 'SÍ' : 'NO',
+        RENOVACIÓN: c.renewalPeriod || '',
+        'PRÓRROGA AUTOMÁTICA': c.autoRenewal !== false ? 'SÍ' : 'NO',
         'ARRIENDO BASE': c.baseRent,
-        '% REAJUSTE': c.adjustmentPercentage,
+        '% REAJUSTE': normalizePercentToDisplay(c.adjustmentPercentage),
         'REAJUSTE $': c.adjustmentAmount,
         'VALOR T': c.totalRent,
         'TOTAL A PAGAR': totalAmount,
         'SALDO PENDIENTE': pendingBalance,
         'ESTADO PROPIEDAD': c.status,
         'ESTADO DE PAGO': paymentStatus,
-        'GARANTÍA': c.guaranteeAmount || 0,
+        GARANTÍA: c.guaranteeAmount || 0,
         'GASTOS COMUNES CARGO': c.expensesCharge || 0,
         'GASTOS COMUNES ABONO': c.expensesPayment || 0,
         'ARRIENDO ANTERIOR': c.previousRent || 0,
@@ -570,205 +1012,469 @@ export function ArriendosManager({
     const ws = XLSX.utils.json_to_sheet(exportData)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Maestro Arriendos')
-    const fileName = `Maestro_Arriendos_NYS_${new Date().toISOString().split('T')[0]}.xlsx`
+    const dateStamp = new Date().toISOString().split('T')[0]
+    const fileName =
+      onlySelected && selectedIds.size > 0
+        ? `Seleccion_Arriendos_NYS_${dateStamp}.xlsx`
+        : `Maestro_Arriendos_NYS_${dateStamp}.xlsx`
     XLSX.writeFile(wb, fileName)
-    showMessage(`Excel exportado exitosamente (${exportData.length} registros)`, 'success')
+    showMessage(
+      onlySelected && selectedIds.size > 0
+        ? `Excel exportado exitosamente (${exportData.length} propiedades seleccionadas)`
+        : `Excel exportado exitosamente (${exportData.length} registros)`,
+      'success'
+    )
   }
 
   const activeColumnsCount = Object.values(visibleColumns).filter(Boolean).length
+  const activePreset = useMemo(() => detectMatchingPreset(visibleColumns), [visibleColumns])
 
   return (
-    <div className="space-y-6">
-      {/* Alerta de notificación */}
-      {message && (
-        <div
-          className={`p-4 rounded-2xl flex items-center gap-3 animate-in fade-in slide-in-from-top-2 duration-200 border ${
-            message.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-              : 'bg-destructive/10 border-destructive/30 text-destructive'
-          }`}
-        >
-          {message.type === 'success' ? <Check className="w-5 h-5 shrink-0" /> : <AlertCircle className="w-5 h-5 shrink-0" />}
-          <span className="text-sm font-semibold">{message.text}</span>
-        </div>
-      )}
-
-      {/* Header Estilo Propiedades (Leasity / NyS) */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-            Propiedades
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Tienes <span className="text-rose-600 dark:text-rose-400 font-bold">{stats.total}</span> propiedades, de las cuales <span className="text-emerald-600 dark:text-emerald-400 font-bold">{stats.occupied}</span> tienen contratos activos
+    <div className="space-y-4">
+      {/* ========================================================================= */}
+      {/* 1. CABECERA Y ACCIONES PRINCIPALES */}
+      {/* ========================================================================= */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="adm-page-title">Propiedades y Arriendos</h1>
+          <p className="mt-0.5 text-[13px] text-[var(--adm-ink-secondary)]">
+            Cartera operativa multi-sociedad ·{' '}
+            <span className="adm-tabular font-semibold text-[var(--adm-ink)]">{stats.total}</span>{' '}
+            propiedades registradas,{' '}
+            <span className="adm-tabular font-semibold text-[var(--adm-success-ink)]">
+              {stats.occupied}
+            </span>{' '}
+            con contrato activo
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Dropdown Acciones */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsActionsOpen(!isActionsOpen)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition-all shadow-2xs cursor-pointer"
-            >
-              <span>Acciones</span>
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-            </button>
-            {isActionsOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-48 p-1.5 rounded-xl bg-card border border-border shadow-xl z-30 space-y-1 animate-in fade-in-50 zoom-in-95 duration-100">
+        {/* Acciones frecuentes accesibles sin ocultar en exceso */}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <AdminPopover
+            open={isActionsOpen}
+            onOpenChange={setIsActionsOpen}
+            align="end"
+            trigger={
+              <AdminButton
+                type="button"
+                variant="secondary"
+                aria-expanded={isActionsOpen}
+                aria-label="Más acciones de propiedades"
+              >
+                <MoreHorizontal className="size-4" aria-hidden="true" />
+                <span>Acciones</span>
+                <ChevronDown className="size-3.5 text-[var(--adm-ink-muted)]" aria-hidden="true" />
+              </AdminButton>
+            }
+          >
+            <div className="space-y-0.5">
+              {selectedIds.size > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    exportToExcel()
+                    exportToExcel(true)
                     setIsActionsOpen(false)
                   }}
-                  className="w-full text-left px-3 py-2 text-xs font-semibold rounded-lg hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer"
+                  className="adm-focus-ring flex w-full items-center gap-2.5 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left text-[13px] font-semibold text-[var(--adm-brand-text)] hover:bg-[var(--adm-brand-tint)] cursor-pointer transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Exportar Excel</span>
+                  <Download className="size-4" aria-hidden="true" />
+                  <span>Exportar seleccionadas ({selectedIds.size})</span>
                 </button>
-                <Link
-                  href="/admin/datos"
-                  className="w-full text-left px-3 py-2 text-xs font-semibold rounded-lg hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-primary" />
-                  <span>Carga / Migración Excel</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => {
-                    toggleSelectAll()
-                    setIsActionsOpen(false)
-                  }}
-                  className="w-full text-left px-3 py-2 text-xs font-semibold rounded-lg hover:bg-muted text-foreground flex items-center gap-2 cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5 text-primary" />
-                  <span>Seleccionar todos</span>
-                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  exportToExcel(false)
+                  setIsActionsOpen(false)
+                }}
+                className="adm-focus-ring flex w-full items-center gap-2.5 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left text-[13px] font-medium text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)] cursor-pointer transition-colors"
+              >
+                <Download className="size-4 text-[var(--adm-success-ink)]" aria-hidden="true" />
+                <span>Exportar vista filtrada ({filteredContracts.length})</span>
+              </button>
+              <Link
+                href="/admin/datos"
+                onClick={() => setIsActionsOpen(false)}
+                className="adm-focus-ring flex w-full items-center gap-2.5 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left text-[13px] font-medium text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)] transition-colors"
+              >
+                <FileSpreadsheet
+                  className="size-4 text-[var(--adm-brand-text)]"
+                  aria-hidden="true"
+                />
+                <span>Carga / Migración Excel</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  toggleSelectAll()
+                  setIsActionsOpen(false)
+                }}
+                className="adm-focus-ring flex w-full items-center gap-2.5 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left text-[13px] font-medium text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)] cursor-pointer transition-colors"
+              >
+                <Check className="size-4 text-[var(--adm-brand-text)]" aria-hidden="true" />
+                <span>Seleccionar página actual</span>
+              </button>
+            </div>
+          </AdminPopover>
+
+          <AdminButton
+            type="button"
+            variant="secondary"
+            onClick={() => exportToExcel(selectedIds.size > 0)}
+            title={
+              selectedIds.size > 0
+                ? `Descargar ${selectedIds.size} propiedades seleccionadas en Excel`
+                : `Descargar ${filteredContracts.length} propiedades filtradas en Excel`
+            }
+          >
+            <Download className="size-4 text-[var(--adm-ink-secondary)]" aria-hidden="true" />
+            <span>
+              {selectedIds.size > 0 ? `Descargar Excel (${selectedIds.size})` : 'Descargar Excel'}
+            </span>
+          </AdminButton>
+
+          {/* F3: Filtro funcional de Etiquetas Operativas */}
+          <AdminPopover
+            open={isTagsOpen}
+            onOpenChange={setIsTagsOpen}
+            align="end"
+            trigger={
+              <AdminButton
+                type="button"
+                variant={selectedTags.length > 0 ? 'primary' : 'subtle'}
+                aria-expanded={isTagsOpen}
+                aria-label="Filtrar por etiquetas operativas"
+              >
+                <Tag
+                  className={cn(
+                    'size-3.5',
+                    selectedTags.length > 0 ? 'text-white' : 'text-[var(--adm-brand-text)]'
+                  )}
+                  aria-hidden="true"
+                />
+                <span>
+                  {selectedTags.length > 0 ? `Etiquetas (${selectedTags.length})` : 'Etiquetas'}
+                </span>
+              </AdminButton>
+            }
+          >
+            <div className="w-72 p-1.5 space-y-1">
+              <div className="flex items-center justify-between border-b border-[var(--adm-border)] px-2 pb-1.5">
+                <span className="text-[12px] font-semibold text-[var(--adm-ink)]">
+                  Etiquetas operativas
+                </span>
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTags([])
+                      setCurrentPage(1)
+                    }}
+                    className="adm-focus-ring text-[11px] font-semibold text-[var(--adm-brand-text)] hover:underline cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                )}
               </div>
-            )}
-          </div>
+              {OPERATIONAL_TAGS.map((tag) => {
+                const active = selectedTags.includes(tag.id)
+                const count = stats.tagCounts[tag.id]
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleOperationalTag(tag.id)}
+                    className={cn(
+                      'adm-focus-ring flex w-full items-start justify-between gap-2 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left transition-colors cursor-pointer',
+                      active
+                        ? 'bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)]'
+                        : 'text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[12.5px] font-semibold">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border',
+                            active
+                              ? 'border-[var(--adm-brand)] bg-[var(--adm-brand)] text-white'
+                              : 'border-[var(--adm-border-control)] bg-[var(--adm-surface)]'
+                          )}
+                        >
+                          {active && <Check className="size-3" />}
+                        </span>
+                        <span className="truncate">{tag.label}</span>
+                      </div>
+                      <p className="mt-0.5 pl-5 text-[11px] text-[var(--adm-ink-secondary)] leading-snug">
+                        {tag.description}
+                      </p>
+                    </div>
+                    <span className="adm-tabular shrink-0 rounded-[var(--adm-radius-full)] bg-[var(--adm-surface-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--adm-ink-secondary)]">
+                      {count}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </AdminPopover>
 
-          {/* Botón Descargar */}
-          <button
-            type="button"
-            onClick={exportToExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition-all shadow-2xs cursor-pointer"
-            title="Descargar propiedades en Excel"
-          >
-            <Download className="w-3.5 h-3.5 text-muted-foreground" />
-            <span>Descargar</span>
-          </button>
-
-          {/* Botón Etiquetas */}
-          <button
-            type="button"
-            onClick={() => showMessage('Filtro por etiquetas de propiedades disponible', 'success')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-bold transition-all shadow-2xs cursor-pointer"
-          >
-            <Tag className="w-3.5 h-3.5 text-primary" />
-            <span>Etiquetas</span>
-          </button>
-
-          {/* Botón Crear Propiedad */}
-          <button
-            type="button"
-            onClick={() => setIsCreating(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition-all shadow-md cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
+          <AdminButton type="button" variant="primary" onClick={() => setIsCreating(true)}>
+            <Plus className="size-4" aria-hidden="true" />
             <span>Crear propiedad</span>
-          </button>
+          </AdminButton>
         </div>
       </div>
 
-      {/* Buscador Full Width */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => {
-            setSearchTerm(e.target.value)
+      {/* ========================================================================= */}
+      {/* 2. INDICADORES SUPERIORES COMPACTOS (KPIs) */}
+      {/* ========================================================================= */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <AdminKpiCard
+          label="Cartera total"
+          value={stats.total}
+          meta={`${stats.occupied} ocup. · ${stats.available} disp.`}
+          icon={<Building className="size-4" />}
+        />
+        <AdminKpiCard
+          label="Canon mensual vigente"
+          value={`$${Math.round(stats.totalMonthlyIncome).toLocaleString('es-CL')}`}
+          meta="Base + reajustes"
+          icon={<DollarSign className="size-4" />}
+        />
+        <AdminKpiCard
+          label="Auditoría física"
+          value={`${stats.audited} / ${stats.total}`}
+          meta={`${stats.auditPct}% revisadas`}
+          icon={<ClipboardCheck className="size-4" />}
+          active={filterAudit === 'PENDIENTES'}
+          onClick={() => {
+            setFilterAudit((prev) => (prev === 'PENDIENTES' ? 'TODOS' : 'PENDIENTES'))
             setCurrentPage(1)
           }}
-          placeholder="Buscar"
-          className="w-full pl-10 pr-4 py-2.5 text-xs bg-background border border-border rounded-xl text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-2xs"
+        />
+        <AdminKpiCard
+          label="Resultados en vista"
+          value={filteredContracts.length}
+          meta={
+            filterIncompleteOnly
+              ? 'Filtrando fichas incompletas'
+              : stats.incomplete > 0
+                ? `${stats.incomplete} con datos pendientes`
+                : 'Fichas completas'
+          }
+          icon={<FileText className="size-4" />}
+          active={filterIncompleteOnly}
+          onClick={
+            stats.incomplete > 0 || filterIncompleteOnly
+              ? () => {
+                  setFilterIncompleteOnly((prev) => !prev)
+                  setCurrentPage(1)
+                }
+              : undefined
+          }
         />
       </div>
 
-      {/* Barra de Filtros y Búsqueda */}
-      <div className="bg-card border border-border p-3.5 rounded-2xl shadow-2xs space-y-3">
-      {/* Sub-barra de Metadatos y Formato */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            title="Ayuda sobre propiedades"
-            className="hover:text-foreground cursor-pointer"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
+      {/* ========================================================================= */}
+      {/* 3. PANEL DE BÚSQUEDA, CONTROLES DE VISTA Y FILTROS EN CASCADA */}
+      {/* ========================================================================= */}
+      <section
+        aria-label="Búsqueda y filtros de propiedades y arriendos"
+        className="rounded-[var(--adm-radius-lg)] border border-[var(--adm-border)] bg-[var(--adm-surface)] p-4 shadow-[var(--adm-shadow-sm)] space-y-3.5"
+      >
+        {/* Franja 1: Buscador + Switch de vista + Densidad + Columnas + Ayuda */}
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <AdminSearchInput
+            ref={searchInputRef}
+            value={searchTerm}
+            onChange={(val) => {
+              setSearchTerm(val)
+              setCurrentPage(1)
+            }}
+            onClear={() => setCurrentPage(1)}
+            shortcutHint="/"
+            placeholder="Buscar por edificio, unidad, arrendatario, RUT, ROL, teléfono o correo..."
+            aria-label="Buscar propiedades y contratos"
+            containerClassName="min-w-[240px] flex-1"
+          />
 
-          {/* Selector de Columnas */}
-          <button
-            type="button"
-            onClick={() => setShowColumnModal(true)}
-            className="inline-flex items-center gap-1.5 hover:text-foreground font-semibold cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
-            <span>{activeColumnsCount} / {ALL_COLUMNS.length} columnas</span>
-          </button>
-
-          {/* Ver Archivadas */}
-          <button
-            type="button"
-            onClick={() => setShowArchived(!showArchived)}
-            className="inline-flex items-center gap-1.5 hover:text-foreground font-semibold cursor-pointer"
-          >
-            <Archive className="w-3.5 h-3.5 text-muted-foreground" />
-            <span>{showArchived ? 'Ver activas' : 'Ver archivadas'}</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center p-0.5 bg-muted rounded-lg border border-border">
-            <button
-              type="button"
-              onClick={() => setViewFormat('properties')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                viewFormat === 'properties'
-                  ? 'bg-card text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {/* Switch diferenciado Vista Propiedades | Vista Matriz */}
+            <div
+              role="group"
+              aria-label="Modo de visualización de tabla"
+              className="inline-flex items-center rounded-[var(--adm-radius-md)] border border-[var(--adm-border)] bg-[var(--adm-surface-subtle)] p-0.5"
             >
-              Vista Propiedades
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewFormat('detailed')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
-                viewFormat === 'detailed'
-                  ? 'bg-card text-foreground shadow-2xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              <button
+                type="button"
+                aria-pressed={viewFormat === 'properties'}
+                onClick={() => setViewFormat('properties')}
+                className={cn(
+                  'adm-focus-ring inline-flex items-center gap-1.5 h-8 px-3 rounded-[var(--adm-radius-sm)] text-[12px] font-semibold transition-colors cursor-pointer',
+                  viewFormat === 'properties'
+                    ? 'bg-[var(--adm-surface)] text-[var(--adm-ink)] shadow-[var(--adm-shadow-sm)]'
+                    : 'text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)]'
+                )}
+              >
+                <LayoutList className="size-3.5" aria-hidden="true" />
+                <span>Vista Propiedades</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewFormat === 'detailed'}
+                onClick={() => setViewFormat('detailed')}
+                className={cn(
+                  'adm-focus-ring inline-flex items-center gap-1.5 h-8 px-3 rounded-[var(--adm-radius-sm)] text-[12px] font-semibold transition-colors cursor-pointer',
+                  viewFormat === 'detailed'
+                    ? 'bg-[var(--adm-surface)] text-[var(--adm-ink)] shadow-[var(--adm-shadow-sm)]'
+                    : 'text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)]'
+                )}
+              >
+                <Table2 className="size-3.5" aria-hidden="true" />
+                <span>Vista Matriz ({ALL_COLUMNS.length})</span>
+              </button>
+            </div>
+
+            {/* Selector de densidad Cómoda (default) | Compacta */}
+            <div
+              role="group"
+              aria-label="Densidad de filas de la tabla"
+              className="inline-flex items-center rounded-[var(--adm-radius-md)] border border-[var(--adm-border)] bg-[var(--adm-surface-subtle)] p-0.5"
             >
-              Vista Matriz ({ALL_COLUMNS.length} col)
-            </button>
+              <AdminTooltip content="Densidad cómoda (predeterminada)" side="top">
+                <button
+                  type="button"
+                  aria-label="Densidad cómoda"
+                  aria-pressed={tableDensity === 'comfortable'}
+                  onClick={() => setTableDensity('comfortable')}
+                  className={cn(
+                    'adm-focus-ring inline-flex items-center gap-1 h-8 px-2.5 rounded-[var(--adm-radius-sm)] text-[12px] font-medium transition-colors cursor-pointer',
+                    tableDensity === 'comfortable'
+                      ? 'bg-[var(--adm-surface)] text-[var(--adm-ink)] shadow-[var(--adm-shadow-sm)]'
+                      : 'text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)]'
+                  )}
+                >
+                  <Rows3 className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Cómoda</span>
+                </button>
+              </AdminTooltip>
+              <AdminTooltip content="Densidad compacta (más filas en pantalla)" side="top">
+                <button
+                  type="button"
+                  aria-label="Densidad compacta"
+                  aria-pressed={tableDensity === 'compact'}
+                  onClick={() => setTableDensity('compact')}
+                  className={cn(
+                    'adm-focus-ring inline-flex items-center gap-1 h-8 px-2.5 rounded-[var(--adm-radius-sm)] text-[12px] font-medium transition-colors cursor-pointer',
+                    tableDensity === 'compact'
+                      ? 'bg-[var(--adm-surface)] text-[var(--adm-ink)] shadow-[var(--adm-shadow-sm)]'
+                      : 'text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)]'
+                  )}
+                >
+                  <Rows4 className="size-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Compacta</span>
+                </button>
+              </AdminTooltip>
+            </div>
+
+            {/* Personalizar Columnas */}
+            <AdminButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowColumnModal(true)}
+            >
+              <SlidersHorizontal
+                className="size-3.5 text-[var(--adm-brand-text)]"
+                aria-hidden="true"
+              />
+              <span>
+                Columnas ({activeColumnsCount}/{ALL_COLUMNS.length})
+              </span>
+            </AdminButton>
+
+            {/* F3: Ver archivadas (Vendido / En Retiro) con filtro real */}
+            <AdminButton
+              type="button"
+              variant={showArchived ? 'subtle' : 'ghost'}
+              size="sm"
+              onClick={() => {
+                setShowArchived((prev) => !prev)
+                setCurrentPage(1)
+              }}
+              aria-pressed={showArchived}
+              title="Mostrar solo propiedades archivadas (Vendido o En Retiro)"
+            >
+              <Archive
+                className={cn('size-3.5', showArchived && 'text-[var(--adm-brand-text)]')}
+                aria-hidden="true"
+              />
+              <span>
+                {showArchived
+                  ? `Archivadas (${stats.archived})`
+                  : `Ver archivadas (${stats.archived})`}
+              </span>
+            </AdminButton>
+
+            {/* Ayuda contextual accesible */}
+            <AdminPopover
+              align="end"
+              trigger={
+                <AdminButton
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Ayuda y atajos de teclado"
+                >
+                  <HelpCircle className="size-4" aria-hidden="true" />
+                </AdminButton>
+              }
+            >
+              <div className="w-72 p-2 space-y-2.5 text-[12px]">
+                <div className="font-semibold text-[var(--adm-ink)] border-b border-[var(--adm-border)] pb-1.5">
+                  Guía rápida — Propiedades y Arriendos
+                </div>
+                <ul className="space-y-1.5 text-[var(--adm-ink-secondary)] leading-snug">
+                  <li>
+                    <strong className="text-[var(--adm-ink)]">Vista Propiedades:</strong> resumen
+                    ejecutivo de cartera con acceso directo a cada ficha.
+                  </li>
+                  <li>
+                    <strong className="text-[var(--adm-ink)]">Vista Matriz:</strong> tabla completa
+                    con presets, columnas congeladas y personalización de 25 campos.
+                  </li>
+                  <li>
+                    <strong className="text-[var(--adm-ink)]">Atajos:</strong> pulsa{' '}
+                    <kbd className="rounded border border-[var(--adm-border)] px-1 font-mono text-[11px]">
+                      /
+                    </kbd>{' '}
+                    para enfocar el buscador;{' '}
+                    <kbd className="rounded border border-[var(--adm-border)] px-1 font-mono text-[11px]">
+                      Esc
+                    </kbd>{' '}
+                    cierra ventanas y paneles.
+                  </li>
+                </ul>
+              </div>
+            </AdminPopover>
           </div>
         </div>
-      </div>
 
-        {/* Selectores de Filtro en Cascada */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2 border-t border-border">
-          {/* Empresa */}
-          <div>
-            <label className="text-[11px] font-bold text-muted-foreground block mb-1">Empresa</label>
-            <select
+        {/* Franja 2: 5 Filtros en cascada con <label htmlFor> accesibles */}
+        <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--adm-border-subtle)] pt-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="space-y-1">
+            <label
+              htmlFor="arriendos-filter-company"
+              className="block text-[12px] font-medium text-[var(--adm-ink-secondary)]"
+            >
+              Empresa
+            </label>
+            <AdminSelect
+              id="arriendos-filter-company"
               value={filterCompany}
               onChange={(e) => handleCompanyChange(e.target.value)}
-              className="w-full py-1.5 px-2.5 text-xs bg-background border border-border rounded-lg text-foreground focus:ring-2 focus:ring-primary/20"
             >
               <option value="TODAS">Todas las Empresas</option>
               {companies.map((c) => (
@@ -776,16 +1482,20 @@ export function ArriendosManager({
                   {c.code} - {c.name}
                 </option>
               ))}
-            </select>
+            </AdminSelect>
           </div>
 
-          {/* Edificio dependiente */}
-          <div>
-            <label className="text-[11px] font-bold text-muted-foreground block mb-1">Edificio</label>
-            <select
+          <div className="space-y-1">
+            <label
+              htmlFor="arriendos-filter-building"
+              className="block text-[12px] font-medium text-[var(--adm-ink-secondary)]"
+            >
+              Edificio
+            </label>
+            <AdminSelect
+              id="arriendos-filter-building"
               value={filterBuilding}
               onChange={(e) => handleBuildingChange(e.target.value)}
-              className="w-full py-1.5 px-2.5 text-xs bg-background border border-border rounded-lg text-foreground focus:ring-2 focus:ring-primary/20"
             >
               <option value="TODOS">
                 {filterCompany === 'TODAS'
@@ -797,19 +1507,23 @@ export function ArriendosManager({
                   {b}
                 </option>
               ))}
-            </select>
+            </AdminSelect>
           </div>
 
-          {/* Tipo Inmueble dependiente */}
-          <div>
-            <label className="text-[11px] font-bold text-muted-foreground block mb-1">Tipo Inmueble</label>
-            <select
+          <div className="space-y-1">
+            <label
+              htmlFor="arriendos-filter-type"
+              className="block text-[12px] font-medium text-[var(--adm-ink-secondary)]"
+            >
+              Tipo Inmueble
+            </label>
+            <AdminSelect
+              id="arriendos-filter-type"
               value={filterType}
               onChange={(e) => {
                 setFilterType(e.target.value)
                 setCurrentPage(1)
               }}
-              className="w-full py-1.5 px-2.5 text-xs bg-background border border-border rounded-lg text-foreground focus:ring-2 focus:ring-primary/20"
             >
               <option value="TODOS">Todos los Tipos ({availableTypes.length})</option>
               {availableTypes.map((t) => (
@@ -817,19 +1531,23 @@ export function ArriendosManager({
                   {t}
                 </option>
               ))}
-            </select>
+            </AdminSelect>
           </div>
 
-          {/* Estado de Propiedad */}
-          <div>
-            <label className="text-[11px] font-bold text-muted-foreground block mb-1">Estado Propiedad</label>
-            <select
+          <div className="space-y-1">
+            <label
+              htmlFor="arriendos-filter-status"
+              className="block text-[12px] font-medium text-[var(--adm-ink-secondary)]"
+            >
+              Estado Propiedad
+            </label>
+            <AdminSelect
+              id="arriendos-filter-status"
               value={filterStatus}
               onChange={(e) => {
                 setFilterStatus(e.target.value)
                 setCurrentPage(1)
               }}
-              className="w-full py-1.5 px-2.5 text-xs bg-background border border-border rounded-lg text-foreground focus:ring-2 focus:ring-primary/20"
             >
               <option value="TODOS">Todos los Estados ({availableStatuses.length})</option>
               {availableStatuses.map((st) => (
@@ -837,34 +1555,41 @@ export function ArriendosManager({
                   {st}
                 </option>
               ))}
-            </select>
+            </AdminSelect>
           </div>
 
-          {/* Estado de Recaudación / Pago */}
-          <div>
-            <label className="text-[11px] font-bold text-muted-foreground block mb-1">Estado de Pago</label>
-            <select
+          <div className="space-y-1">
+            <label
+              htmlFor="arriendos-filter-payment"
+              className="block text-[12px] font-medium text-[var(--adm-ink-secondary)]"
+            >
+              Estado de Pago
+            </label>
+            <AdminSelect
+              id="arriendos-filter-payment"
               value={filterPaymentStatus}
               onChange={(e) => {
                 setFilterPaymentStatus(e.target.value)
                 setCurrentPage(1)
               }}
-              className="w-full py-1.5 px-2.5 text-xs bg-background border border-border rounded-lg text-foreground focus:ring-2 focus:ring-primary/20"
             >
               <option value="TODOS">Todos los Pagos</option>
               <option value="Pagado">Pagado</option>
               <option value="Pendiente">Pendiente</option>
               <option value="Saldo a Favor">Saldo a Favor</option>
               <option value="Disponible">Disponible</option>
-            </select>
+            </AdminSelect>
           </div>
         </div>
 
-        {/* Barra de Progreso y Filtro Rápido de Auditoría contra Contrato Físico */}
-        <div className="pt-3 border-t border-border/70 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        {/* Franja 3: Auditoría Física + Presets de Vista Matriz + Limpiar filtros */}
+        <div className="flex flex-col gap-3 border-t border-[var(--adm-border-subtle)] pt-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
-              <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--adm-ink-secondary)]">
+              <ClipboardCheck
+                className="size-4 text-[var(--adm-success-ink)]"
+                aria-hidden="true"
+              />
               <span>Auditoría Física:</span>
             </span>
 
@@ -874,358 +1599,586 @@ export function ArriendosManager({
                 { id: 'PENDIENTES', label: `Pendientes (${stats.pendingAudit})` },
                 { id: 'REVISADOS', label: `Revisadas (${stats.audited})` },
               ] as const
-            ).map((pill) => (
-              <button
-                key={pill.id}
+            ).map((pill) => {
+              const isSelected = filterAudit === pill.id
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setFilterAudit(pill.id)
+                    setCurrentPage(1)
+                  }}
+                  className={cn(
+                    'adm-focus-ring inline-flex items-center h-7 px-3 rounded-[var(--adm-radius-full)] text-[12px] font-semibold border transition-colors cursor-pointer',
+                    isSelected
+                      ? pill.id === 'REVISADOS'
+                        ? 'bg-[var(--adm-success-ink)] text-white border-transparent'
+                        : pill.id === 'PENDIENTES'
+                          ? 'bg-[var(--adm-warning-solid-bg)] text-[var(--adm-warning-solid-ink)] border-transparent'
+                          : 'bg-[var(--adm-brand)] text-[var(--adm-brand-foreground)] border-transparent'
+                      : 'bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] border-[var(--adm-border)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+                  )}
+                >
+                  {pill.label}
+                </button>
+              )
+            })}
+
+            {/* F31: Pill interactivo para filtrar propiedades con datos pendientes */}
+            <button
+              type="button"
+              aria-pressed={filterIncompleteOnly}
+              onClick={() => {
+                setFilterIncompleteOnly((prev) => !prev)
+                setCurrentPage(1)
+              }}
+              className={cn(
+                'adm-focus-ring inline-flex items-center gap-1.5 h-7 px-3 rounded-[var(--adm-radius-full)] text-[12px] font-semibold border transition-colors cursor-pointer',
+                filterIncompleteOnly
+                  ? 'bg-[var(--adm-warning-solid-bg)] text-[var(--adm-warning-solid-ink)] border-transparent'
+                  : 'bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] border-[var(--adm-border)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+              )}
+            >
+              <AlertCircle className="size-3.5" aria-hidden="true" />
+              <span>Datos pendientes ({stats.incomplete})</span>
+            </button>
+
+            {activeFilterCount > 0 && (
+              <AdminButton
                 type="button"
-                onClick={() => {
-                  setFilterAudit(pill.id)
-                  setCurrentPage(1)
-                }}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-                  filterAudit === pill.id
-                    ? pill.id === 'REVISADOS'
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      : pill.id === 'PENDIENTES'
-                        ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
-                        : 'bg-primary text-primary-foreground border-primary shadow-xs'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                }`}
+                variant="ghost"
+                size="sm"
+                onClick={clearAllFilters}
+                className="text-[var(--adm-brand-text)]"
               >
-                {pill.label}
-              </button>
-            ))}
+                <FilterX className="size-3.5" aria-hidden="true" />
+                <span>Limpiar filtros ({activeFilterCount})</span>
+              </AdminButton>
+            )}
           </div>
 
-          <div className="flex items-center gap-3 min-w-[200px]">
-            <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
+          <div className="flex items-center gap-3 min-w-[210px]">
+            <div
+              className="h-2 flex-1 overflow-hidden rounded-[var(--adm-radius-full)] bg-[var(--adm-surface-subtle)]"
+              role="progressbar"
+              aria-label="Progreso de auditoría física"
+              aria-valuenow={stats.auditPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div
-                className="h-full bg-emerald-500 transition-all duration-300 rounded-full"
+                className="h-full rounded-[var(--adm-radius-full)] bg-[var(--adm-success-dot)] transition-[width] duration-200"
                 style={{ width: `${stats.auditPct}%` }}
               />
             </div>
-            <span className="text-[11px] font-bold text-foreground tabular-nums shrink-0">
+            <span className="adm-tabular shrink-0 text-[12px] font-semibold text-[var(--adm-ink)]">
               {stats.audited}/{stats.total} ({stats.auditPct}%)
             </span>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Tabla Maestra Personalizable */}
-      <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
-        <div className="px-5 py-3 border-b border-border flex items-center justify-between bg-muted/20">
-          <div className="text-xs font-semibold text-muted-foreground flex items-center gap-2">
+      {/* ========================================================================= */}
+      {/* 4. CONTENEDOR DE TABLA MAESTRA (VISTA PROPIEDADES O VISTA MATRIZ) */}
+      {/* ========================================================================= */}
+      <div className="space-y-2.5">
+        {/* Sub-barra de tabla: Presets de Vista Matriz + Conteo + Por página */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between px-0.5">
+          <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--adm-ink-secondary)]">
             <span>
-              Mostrando <span className="font-bold text-foreground">{filteredContracts.length}</span> propiedades
+              Mostrando{' '}
+              <strong className="adm-tabular font-semibold text-[var(--adm-ink)]">
+                {rangeStart}–{rangeEnd}
+              </strong>{' '}
+              de{' '}
+              <strong className="adm-tabular font-semibold text-[var(--adm-ink)]">
+                {filteredContracts.length}
+              </strong>{' '}
+              propiedades
             </span>
-            <span className="text-border">|</span>
-            <span className="text-[11px]">
-              {activeColumnsCount} de {ALL_COLUMNS.length} columnas visibles
-            </span>
+            {selectedIds.size > 0 && (
+              <div className="inline-flex flex-wrap items-center gap-1.5">
+                <AdminBadge tone="brand" shape="pill">
+                  {selectedIds.size} seleccionadas
+                </AdminBadge>
+                <AdminButton
+                  type="button"
+                  variant="subtle"
+                  size="sm"
+                  onClick={() => exportToExcel(true)}
+                >
+                  <Download className="size-3.5 text-[var(--adm-brand-text)]" aria-hidden="true" />
+                  <span>Exportar selección</span>
+                </AdminButton>
+                <AdminButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedIds(new Set())}
+                  aria-label="Limpiar selección"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                  <span>Quitar selección</span>
+                </AdminButton>
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setShowColumnModal(true)}
-              className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Ajustar columnas</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {viewFormat === 'detailed' && (
+              <div
+                role="group"
+                aria-label="Presets de columnas de Vista Matriz"
+                className="inline-flex flex-wrap items-center gap-1"
+              >
+                <span className="adm-aux-text mr-1 font-medium">Presets:</span>
+                {COLUMN_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={activePreset === preset.id}
+                    onClick={() => applyColumnPreset(preset.id)}
+                    className={cn(
+                      'adm-focus-ring h-7 px-2.5 rounded-[var(--adm-radius-sm)] text-[12px] font-medium border transition-colors cursor-pointer',
+                      activePreset === preset.id
+                        ? 'border-[var(--adm-brand-tint-border)] bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] font-semibold'
+                        : 'border-[var(--adm-border)] bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-muted-foreground">Por pág:</span>
-              <select
+            <div className="flex items-center gap-1.5 text-[12px] text-[var(--adm-ink-secondary)]">
+              <label htmlFor="arriendos-page-size" className="font-medium">
+                Por pág:
+              </label>
+              <AdminSelect
+                id="arriendos-page-size"
                 value={pageSize}
                 onChange={(e) => {
                   setPageSize(Number(e.target.value))
                   setCurrentPage(1)
                 }}
-                className="py-1 px-2 text-xs bg-background border border-border rounded-lg text-foreground"
+                containerClassName="w-[74px]"
+                className="h-8 pl-2.5 pr-7 text-[13px]"
               >
                 <option value={10}>10</option>
                 <option value={25}>25</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
-              </select>
+              </AdminSelect>
             </div>
           </div>
         </div>
 
+        {/* ===================================================================== */}
+        {/* MODO A: VISTA PROPIEDADES (EJECUTIVA DIFERENCIADA) */}
+        {/* ===================================================================== */}
         {viewFormat === 'properties' ? (
-          /* VISTA PROPIEDADES (ESTILO EJECUTIVO LEASITY / NYS RESIDENCIAL - IMAGEN 2) */
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/40 text-muted-foreground uppercase tracking-wider font-semibold border-b border-border text-[11px]">
+          <AdminTable density={tableDensity} maxHeightClassName="max-h-[68vh]">
+            <AdminTableHeader>
+              <tr>
+                <AdminTableHead align="center" className="w-11">
+                  <input
+                    type="checkbox"
+                    aria-label="Seleccionar todas las propiedades de esta página"
+                    checked={
+                      paginatedContracts.length > 0 &&
+                      paginatedContracts.every((c) => selectedIds.has(c.id))
+                    }
+                    onChange={toggleSelectAll}
+                    className="adm-focus-ring size-4 rounded border-[var(--adm-border-control)] accent-[var(--adm-brand)] cursor-pointer"
+                  />
+                </AdminTableHead>
+                <AdminTableHead align="center" className="w-14">
+                  Tipo
+                </AdminTableHead>
+                <AdminTableHead>Dirección</AdminTableHead>
+                <AdminTableHead align="center" className="w-24">
+                  Ficha
+                </AdminTableHead>
+                <AdminTableHead>Dueño</AdminTableHead>
+                <AdminTableHead>Arrendatario</AdminTableHead>
+                <AdminTableHead align="right">Monto</AdminTableHead>
+                <AdminTableHead align="center">Estado</AdminTableHead>
+              </tr>
+            </AdminTableHeader>
+
+            <AdminTableBody>
+              {paginatedContracts.length === 0 ? (
                 <tr>
-                  <th className="py-3 px-4 w-10 text-center">
-                    <input
-                      type="checkbox"
-                      checked={
-                        paginatedContracts.length > 0 &&
-                        paginatedContracts.every((c) => selectedIds.has(c.id))
-                      }
-                      onChange={toggleSelectAll}
-                      className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30 cursor-pointer"
-                    />
-                  </th>
-                  <th className="py-3 px-3 w-12 text-center">
-                    <Info className="w-4 h-4 mx-auto text-muted-foreground" />
-                  </th>
-                  <th className="py-3 px-4">Dirección</th>
-                  <th className="py-3 px-3 w-10 text-center">
-                    <span className="sr-only">Contrato</span>
-                  </th>
-                  <th className="py-3 px-4">Dueño</th>
-                  <th className="py-3 px-4">Arrendatario</th>
-                  <th className="py-3 px-4 text-right">Monto</th>
-                  <th className="py-3 px-4 text-center">Estado</th>
+                  <td colSpan={8} className="px-6 py-12 text-center">
+                    <p className="text-[14px] font-medium text-[var(--adm-ink)]">
+                      No se encontraron propiedades con los filtros aplicados.
+                    </p>
+                    <p className="mt-1 text-[13px] text-[var(--adm-ink-secondary)]">
+                      Ajusta tu búsqueda o restablece los filtros para ver la cartera completa.
+                    </p>
+                    {/* F31: Pill interactivo para filtrar propiedades con datos pendientes */}
+            <button
+              type="button"
+              aria-pressed={filterIncompleteOnly}
+              onClick={() => {
+                setFilterIncompleteOnly((prev) => !prev)
+                setCurrentPage(1)
+              }}
+              className={cn(
+                'adm-focus-ring inline-flex items-center gap-1.5 h-7 px-3 rounded-[var(--adm-radius-full)] text-[12px] font-semibold border transition-colors cursor-pointer',
+                filterIncompleteOnly
+                  ? 'bg-[var(--adm-warning-solid-bg)] text-[var(--adm-warning-solid-ink)] border-transparent'
+                  : 'bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] border-[var(--adm-border)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+              )}
+            >
+              <AlertCircle className="size-3.5" aria-hidden="true" />
+              <span>Datos pendientes ({stats.incomplete})</span>
+            </button>
+
+            {activeFilterCount > 0 && (
+                      <div className="mt-4">
+                        <AdminButton type="button" variant="secondary" onClick={clearAllFilters}>
+                          <FilterX className="size-4" aria-hidden="true" />
+                          <span>Restablecer filtros</span>
+                        </AdminButton>
+                      </div>
+                    )}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {paginatedContracts.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center text-muted-foreground">
-                      No se encontraron propiedades que coincidan con los filtros aplicados.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedContracts.map((c) => {
-                    const isSelected = selectedIds.has(c.id)
-                    const isVacant =
-                      c.status === 'Disponible' ||
-                      !c.tenantName ||
-                      c.tenantName.toLowerCase().includes('sin arrendatario')
-                    const paymentStatus = (c.latestVoucher?.paymentStatus || '').toLowerCase()
-                    const isExpired =
-                      paymentStatus.includes('expirado') ||
-                      paymentStatus.includes('atrasado') ||
-                      paymentStatus.includes('mora')
-                    const propertyTypeLower = (c.propertyType || '').toLowerCase()
-                    const isParking =
-                      propertyTypeLower.includes('estacion') || propertyTypeLower.includes('parking')
-                    const isWarehouse =
-                      propertyTypeLower.includes('bodega') || propertyTypeLower.includes('almacen')
-                    const isOffice =
-                      propertyTypeLower.includes('oficina') || propertyTypeLower.includes('edificio')
+              ) : (
+                paginatedContracts.map((c) => {
+                  const isSelected = selectedIds.has(c.id)
+                  const isSold = c.status === 'Vendido'
+                  const isInWithdrawal = c.status === 'En Retiro'
+                  const isVacant =
+                    c.status === 'Disponible' ||
+                    !c.tenantName ||
+                    c.tenantName.toLowerCase().includes('sin arrendatario')
+                  const isIncomplete = isContractIncomplete(c)
+                  const voucherPaymentStatus = c.latestVoucher?.paymentStatus || ''
+                  const paymentStatusLower = voucherPaymentStatus.toLowerCase()
+                  const pendingBalance = c.latestVoucher?.pendingBalance ?? 0
+                  const propertyTypeLower = (c.propertyType || '').toLowerCase()
+                  const isParking =
+                    propertyTypeLower.includes('estacion') || propertyTypeLower.includes('parking')
+                  const isWarehouse =
+                    propertyTypeLower.includes('bodega') || propertyTypeLower.includes('almacen')
+                  const isOffice =
+                    propertyTypeLower.includes('oficina') || propertyTypeLower.includes('edificio')
 
-                    return (
-                      <tr
-                        key={c.id}
-                        onClick={() => {
-                          setEditingContract(c)
-                          setModalInitialMode('view')
-                        }}
-                        className={`hover:bg-muted/30 transition-colors cursor-pointer group ${
-                          isSelected ? 'bg-primary/5' : ''
-                        }`}
-                      >
-                        {/* Checkbox */}
-                        <td
-                          className="py-3.5 px-4 text-center"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelectId(c.id)}
-                            className="w-4 h-4 rounded border-border text-primary focus:ring-primary/30 cursor-pointer"
-                          />
-                        </td>
+                  const headline = formatPropertyHeadline(c.building, c.unitNumber)
 
-                        {/* Icono de Tipo */}
-                        <td className="py-3.5 px-3 text-center">
-                          <div className="w-8 h-8 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 flex items-center justify-center border border-sky-100 dark:border-sky-900/50 mx-auto shadow-2xs">
+                  // F4: Estado real consolidado (nunca muestra AL DÍA si el voucher está Pendiente o Parcial)
+                  const resolvedStatusBadge: {
+                    label: string
+                    tone: 'success' | 'warning' | 'danger' | 'info' | 'purple' | 'neutral'
+                  } = isSold
+                    ? { label: 'VENDIDO', tone: 'purple' }
+                    : isVacant
+                      ? { label: 'VACANTE', tone: 'neutral' }
+                      : isInWithdrawal
+                        ? { label: 'EN RETIRO', tone: 'warning' }
+                        : paymentStatusLower === 'pagado'
+                          ? { label: 'AL DÍA', tone: 'success' }
+                          : paymentStatusLower === 'parcial'
+                            ? { label: 'PAGO PARCIAL', tone: 'warning' }
+                            : paymentStatusLower === 'saldo a favor'
+                              ? { label: 'SALDO A FAVOR', tone: 'info' }
+                              : paymentStatusLower.includes('expirado') ||
+                                  paymentStatusLower.includes('atrasado') ||
+                                  paymentStatusLower.includes('mora')
+                                ? { label: 'PAGO ATRASADO', tone: 'danger' }
+                                : paymentStatusLower === 'pendiente'
+                                  ? { label: 'PENDIENTE', tone: 'danger' }
+                                  : { label: 'SIN LIQUIDAR', tone: 'neutral' }
+
+                  return (
+                    <AdminTableRow key={c.id} selected={isSelected}>
+                      <AdminTableCell align="center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar ${headline}`}
+                          checked={isSelected}
+                          onChange={() => toggleSelectId(c.id)}
+                          className="adm-focus-ring size-4 rounded border-[var(--adm-border-control)] accent-[var(--adm-brand)] cursor-pointer"
+                        />
+                      </AdminTableCell>
+
+                      <AdminTableCell align="center">
+                        <AdminTooltip content={c.propertyType || 'Propiedad'} side="top">
+                          <div className="mx-auto flex size-8 items-center justify-center rounded-[var(--adm-radius-md)] border border-[var(--adm-info-border)] bg-[var(--adm-info-bg)] text-[var(--adm-info-ink)]">
                             {isWarehouse ? (
-                              <Warehouse className="w-4 h-4" />
+                              <Warehouse className="size-4" aria-hidden="true" />
                             ) : isParking ? (
-                              <Car className="w-4 h-4" />
+                              <Car className="size-4" aria-hidden="true" />
                             ) : isOffice ? (
-                              <Building2 className="w-4 h-4" />
+                              <Building2 className="size-4" aria-hidden="true" />
                             ) : (
-                              <Home className="w-4 h-4" />
+                              <Home className="size-4" aria-hidden="true" />
                             )}
                           </div>
-                        </td>
+                        </AdminTooltip>
+                      </AdminTableCell>
 
-                        {/* Dirección */}
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-foreground text-xs leading-snug">
-                            {c.building}
-                            {c.unitNumber ? `, ${c.unitNumber}` : ''}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground mt-0.5">
-                            Talca, Maule
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                            {!isVacant && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white shadow-2xs">
-                                Propiedad OK
-                              </span>
-                            )}
-                            {c.isAudited && (
-                              <span
-                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
-                                title={
-                                  c.auditedAt
-                                    ? `Revisado el ${new Date(c.auditedAt).toLocaleDateString('es-CL')}${c.auditedBy ? ` por ${c.auditedBy}` : ''}`
-                                    : 'Contrato físico revisado'
-                                }
-                              >
-                                <ClipboardCheck className="w-3 h-3" />
-                                <span>Revisado</span>
-                              </span>
-                            )}
-                            {c.workOrders && c.workOrders.length > 0 && (
-                              <span
-                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20"
-                                title={`${c.workOrders.length} Orden(es) de Trabajo vinculadas`}
-                              >
-                                <Wrench className="w-2.5 h-2.5" />
-                                <span>{c.workOrders.length} OT</span>
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        {/* Ver Ficha y Editar con Lápiz */}
-                        <td
-                          className="py-3.5 px-3 text-center"
-                          onClick={(e) => e.stopPropagation()}
+                      <AdminTableCell>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingContract(c)
+                            setModalInitialMode('view')
+                          }}
+                          className="adm-focus-ring text-left font-semibold text-[var(--adm-ink)] hover:text-[var(--adm-brand-text)] transition-colors cursor-pointer rounded-[var(--adm-radius-xs)]"
                         >
-                          <div className="flex items-center justify-center gap-1">
-                            <button
+                          {headline}
+                        </button>
+                        <div
+                          className={cn(
+                            'mt-0.5 text-[12px]',
+                            c.address?.trim()
+                              ? 'text-[var(--adm-ink-secondary)]'
+                              : 'italic text-[var(--adm-ink-muted)]'
+                          )}
+                        >
+                          {c.address?.trim() || 'Sin dirección registrada'}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {isIncomplete ? (
+                            <AdminBadge
+                              tone="warning"
+                              shape="soft"
+                              title="Falta completar RUT, teléfono, fecha de contrato o ROL"
+                            >
+                              <AlertCircle className="size-3" aria-hidden="true" />
+                              <span>Datos pendientes</span>
+                            </AdminBadge>
+                          ) : (
+                            !isVacant &&
+                            !isSold && (
+                              <AdminBadge tone="success" shape="pill">
+                                Ficha completa
+                              </AdminBadge>
+                            )
+                          )}
+                          {c.isAudited && (
+                            <AdminBadge
+                              tone="success"
+                              shape="soft"
+                              title={
+                                c.auditedAt
+                                  ? `Revisado el ${new Date(c.auditedAt).toLocaleDateString('es-CL')}${c.auditedBy ? ` por ${c.auditedBy}` : ''}`
+                                  : 'Contrato físico revisado'
+                              }
+                            >
+                              <ClipboardCheck className="size-3.5" aria-hidden="true" />
+                              <span>Revisado</span>
+                            </AdminBadge>
+                          )}
+                          {c.workOrders && c.workOrders.length > 0 && (
+                            <AdminBadge
+                              tone="brand"
+                              shape="soft"
+                              title={`${c.workOrders.length} Orden(es) de Trabajo vinculadas`}
+                            >
+                              <Wrench className="size-3" aria-hidden="true" />
+                              <span>{c.workOrders.length} OT</span>
+                            </AdminBadge>
+                          )}
+                        </div>
+                      </AdminTableCell>
+
+                      <AdminTableCell align="center">
+                        <div className="flex items-center justify-center gap-1">
+                          <AdminTooltip content="Ver ficha completa" side="top">
+                            <AdminButton
                               type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Ver ficha de ${headline}`}
                               onClick={() => {
                                 setEditingContract(c)
                                 setModalInitialMode('view')
                               }}
-                              title="Ver ficha completa de la propiedad"
-                              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                             >
-                              <FileText className="w-4 h-4" />
-                            </button>
-                            <button
+                              <FileText className="size-4" aria-hidden="true" />
+                            </AdminButton>
+                          </AdminTooltip>
+                          <AdminTooltip content="Editar ficha" side="top">
+                            <AdminButton
                               type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Editar ficha de ${headline}`}
+                              className="text-[var(--adm-brand-text)] hover:bg-[var(--adm-brand-tint)]"
                               onClick={() => {
                                 setEditingContract(c)
                                 setModalInitialMode('edit')
                               }}
-                              title="Editar datos con lápiz"
-                              className="p-1.5 rounded-lg text-primary hover:bg-primary/10 transition-colors cursor-pointer"
                             >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </td>
+                              <Pencil className="size-4" aria-hidden="true" />
+                            </AdminButton>
+                          </AdminTooltip>
+                        </div>
+                      </AdminTableCell>
 
-                        {/* Dueño */}
-                        <td className="py-3.5 px-4">
-                          <div className="font-medium text-foreground text-xs line-clamp-1">
-                            {c.company?.name || 'Inversiones NyS'}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground mt-0.5 font-mono">
-                            {c.company?.code || '79.815.650-0'}
-                          </div>
-                        </td>
+                      <AdminTableCell>
+                        <div
+                          className={cn(
+                            'font-medium line-clamp-1',
+                            c.company?.name
+                              ? 'text-[var(--adm-ink)]'
+                              : 'italic text-[var(--adm-ink-muted)]'
+                          )}
+                        >
+                          {c.company?.name || 'Sin empresa asignada'}
+                        </div>
+                        <div className="adm-mono mt-0.5 text-[12px] text-[var(--adm-ink-secondary)]">
+                          {c.company?.code || 'Sin código'}
+                        </div>
+                      </AdminTableCell>
 
-                        {/* Arrendatario */}
-                        <td className="py-3.5 px-4">
-                          <div className="font-medium text-foreground text-xs line-clamp-1">
-                            {isVacant ? 'Sin arrendatario' : c.tenantName}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground mt-0.5 font-mono">
-                            {isVacant ? '' : c.tenantRut || 'Sin RUT'}
-                          </div>
-                        </td>
+                      <AdminTableCell>
+                        <div className="font-medium text-[var(--adm-ink)] line-clamp-1">
+                          {isVacant ? 'Sin arrendatario' : c.tenantName}
+                        </div>
+                        <div className="adm-mono mt-0.5 text-[12px] text-[var(--adm-ink-secondary)]">
+                          {isVacant ? '—' : c.tenantRut || 'Sin RUT'}
+                        </div>
+                      </AdminTableCell>
 
-                        {/* Monto */}
-                        <td className="py-3.5 px-4 text-right">
-                          <div className="font-semibold text-foreground text-xs">
-                            {isVacant
-                              ? 'Sin monto'
-                              : c.totalRent
+                      <AdminTableCell align="right" numeric>
+                        <span className="font-semibold text-[var(--adm-ink)]">
+                          {isVacant
+                            ? 'Sin monto'
+                            : c.totalRent
                               ? `$${c.totalRent.toLocaleString('es-CL')}`
                               : '$0'}
-                          </div>
-                        </td>
+                        </span>
+                      </AdminTableCell>
 
-                        {/* Estado Badge */}
-                        <td className="py-3.5 px-4 text-center">
-                          {isVacant ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shadow-2xs">
-                              <Home className="w-3 h-3 text-slate-400" />
-                              <span>VACANTE</span>
-                            </span>
-                          ) : isExpired ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shadow-2xs">
-                              <Home className="w-3 h-3 text-rose-500" />
-                              <span>PAGO EXPIRADO</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shadow-2xs">
-                              <Check className="w-3 h-3 text-emerald-500" />
-                              <span>AL DÍA</span>
+                      <AdminTableCell align="center">
+                        <div className="flex flex-col items-center gap-1">
+                          <AdminBadge tone={resolvedStatusBadge.tone} shape="pill" dot>
+                            {resolvedStatusBadge.label}
+                          </AdminBadge>
+                          {!isVacant && !isSold && pendingBalance > 0 && (
+                            <span className="adm-tabular text-[11px] font-medium text-[var(--adm-warning-ink)]">
+                              Saldo: ${Math.round(pendingBalance).toLocaleString('es-CL')}
                             </span>
                           )}
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                        </div>
+                      </AdminTableCell>
+                    </AdminTableRow>
+                  )
+                })
+              )}
+            </AdminTableBody>
+          </AdminTable>
         ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-muted/40 text-muted-foreground uppercase tracking-wider font-semibold border-b border-border text-[11px]">
+          /* ===================================================================== */
+          /* MODO B: VISTA MATRIZ (COMPLETA CON COLUMNAS CONGELADAS Y PORTALES) */
+          /* ===================================================================== */
+          <AdminTable density={tableDensity} maxHeightClassName="max-h-[68vh]">
+            <AdminTableHeader>
               <tr>
-                {visibleColumns.inmueble && <th className="py-3 px-4">Inmueble / Unidad</th>}
-                {visibleColumns.tipo && <th className="py-3 px-3">Tipo</th>}
-                {visibleColumns.rol && <th className="py-3 px-3">ROL</th>}
-                {visibleColumns.bodega && <th className="py-3 px-3">Bodega</th>}
-                {visibleColumns.estacionamiento && <th className="py-3 px-3">Est.</th>}
-                {visibleColumns.empresa && <th className="py-3 px-3">Empresa</th>}
-                {visibleColumns.arrendatario && <th className="py-3 px-4">Arrendatario</th>}
-                {visibleColumns.rut && <th className="py-3 px-3">RUT</th>}
-                {visibleColumns.telefono && <th className="py-3 px-3">Teléfono</th>}
-                {visibleColumns.correo && <th className="py-3 px-3">Correo</th>}
-                {visibleColumns.aval && <th className="py-3 px-3">Aval / Contacto</th>}
-                {visibleColumns.fechaContrato && <th className="py-3 px-3">Fecha Contrato</th>}
-                {visibleColumns.renovacion && <th className="py-3 px-3">Renovación</th>}
-                {visibleColumns.arriendoBase && <th className="py-3 px-3 text-right">Arriendo Base</th>}
-                {visibleColumns.reajustePorc && <th className="py-3 px-3 text-right">% Reajuste</th>}
-                {visibleColumns.reajusteMonto && <th className="py-3 px-3 text-right">Reajuste $</th>}
+                {visibleColumns.inmueble && (
+                  <AdminTableHead sticky="left" className="min-w-[210px]">
+                    Inmueble / Unidad
+                  </AdminTableHead>
+                )}
+                {visibleColumns.tipo && <AdminTableHead>Tipo</AdminTableHead>}
+                {visibleColumns.rol && <AdminTableHead>ROL</AdminTableHead>}
+                {visibleColumns.bodega && <AdminTableHead>Bodega</AdminTableHead>}
+                {visibleColumns.estacionamiento && <AdminTableHead>Est.</AdminTableHead>}
+                {visibleColumns.empresa && <AdminTableHead>Empresa</AdminTableHead>}
+                {visibleColumns.arrendatario && (
+                  <AdminTableHead className="min-w-[180px]">Arrendatario</AdminTableHead>
+                )}
+                {visibleColumns.rut && <AdminTableHead>RUT</AdminTableHead>}
+                {visibleColumns.telefono && <AdminTableHead>Teléfono</AdminTableHead>}
+                {visibleColumns.correo && <AdminTableHead>Correo</AdminTableHead>}
+                {visibleColumns.aval && <AdminTableHead>Aval / Contacto</AdminTableHead>}
+                {visibleColumns.fechaContrato && <AdminTableHead>Fecha Contrato</AdminTableHead>}
+                {visibleColumns.renovacion && <AdminTableHead>Renovación</AdminTableHead>}
+                {visibleColumns.arriendoBase && (
+                  <AdminTableHead align="right">Arriendo Base</AdminTableHead>
+                )}
+                {visibleColumns.reajustePorc && (
+                  <AdminTableHead align="right">% Reajuste</AdminTableHead>
+                )}
+                {visibleColumns.reajusteMonto && (
+                  <AdminTableHead align="right">Reajuste $</AdminTableHead>
+                )}
                 {visibleColumns.valorT && (
-                  <th className="py-3 px-3 text-right font-black text-foreground">
+                  <AdminTableHead align="right" className="text-[var(--adm-ink)]">
                     Valor T
-                  </th>
+                  </AdminTableHead>
                 )}
                 {visibleColumns.total && (
-                  <th className="py-3 px-3 text-right font-black text-primary">
+                  <AdminTableHead align="right" className="text-[var(--adm-brand-text)]">
                     Total a Pagar
-                  </th>
+                  </AdminTableHead>
                 )}
                 {visibleColumns.saldoPendiente && (
-                  <th className="py-3 px-3 text-right font-black">
-                    Saldo Pendiente
-                  </th>
+                  <AdminTableHead align="right">Saldo Pendiente</AdminTableHead>
                 )}
-                {visibleColumns.garantia && <th className="py-3 px-3 text-right">Garantía</th>}
-                {visibleColumns.gastosComunes && <th className="py-3 px-3 text-right">G. Comunes</th>}
-                {visibleColumns.arriendoAnterior && <th className="py-3 px-3 text-right">Arr. Anterior</th>}
-                {visibleColumns.estadoPropiedad && <th className="py-3 px-3 text-center">Estado Inmueble</th>}
-                {visibleColumns.estadoPago && <th className="py-3 px-3 text-center">Estado Pago</th>}
-                {visibleColumns.acciones && <th className="py-3 px-4 text-center">Acciones</th>}
+                {visibleColumns.garantia && <AdminTableHead align="right">Garantía</AdminTableHead>}
+                {visibleColumns.gastosComunes && (
+                  <AdminTableHead align="right">G. Comunes</AdminTableHead>
+                )}
+                {visibleColumns.arriendoAnterior && (
+                  <AdminTableHead align="right">Arr. Anterior</AdminTableHead>
+                )}
+                {visibleColumns.estadoPropiedad && (
+                  <AdminTableHead align="center">Estado Inmueble</AdminTableHead>
+                )}
+                {visibleColumns.estadoPago && (
+                  <AdminTableHead align="center">Estado Pago</AdminTableHead>
+                )}
+                {visibleColumns.acciones && (
+                  <AdminTableHead align="center" sticky="right">
+                    Acciones
+                  </AdminTableHead>
+                )}
               </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
+            </AdminTableHeader>
+
+            <AdminTableBody>
               {paginatedContracts.length === 0 ? (
                 <tr>
-                  <td colSpan={activeColumnsCount || 1} className="py-12 text-center text-muted-foreground">
-                    No se encontraron propiedades que coincidan con los filtros aplicados.
+                  <td colSpan={activeColumnsCount || 1} className="px-6 py-12 text-center">
+                    <p className="text-[14px] font-medium text-[var(--adm-ink)]">
+                      No se encontraron propiedades que coincidan con los filtros aplicados.
+                    </p>
+                    {/* F31: Pill interactivo para filtrar propiedades con datos pendientes */}
+            <button
+              type="button"
+              aria-pressed={filterIncompleteOnly}
+              onClick={() => {
+                setFilterIncompleteOnly((prev) => !prev)
+                setCurrentPage(1)
+              }}
+              className={cn(
+                'adm-focus-ring inline-flex items-center gap-1.5 h-7 px-3 rounded-[var(--adm-radius-full)] text-[12px] font-semibold border transition-colors cursor-pointer',
+                filterIncompleteOnly
+                  ? 'bg-[var(--adm-warning-solid-bg)] text-[var(--adm-warning-solid-ink)] border-transparent'
+                  : 'bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] border-[var(--adm-border)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+              )}
+            >
+              <AlertCircle className="size-3.5" aria-hidden="true" />
+              <span>Datos pendientes ({stats.incomplete})</span>
+            </button>
+
+            {activeFilterCount > 0 && (
+                      <div className="mt-4">
+                        <AdminButton type="button" variant="secondary" onClick={clearAllFilters}>
+                          <FilterX className="size-4" aria-hidden="true" />
+                          <span>Restablecer filtros</span>
+                        </AdminButton>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -1235,531 +2188,656 @@ export function ArriendosManager({
                   const pendingBalance = c.latestVoucher?.pendingBalance ?? 0
                   const paymentStatus =
                     c.latestVoucher?.paymentStatus ??
-                    (c.status === 'Disponible' ? 'Disponible' : c.status === 'Vendido' ? 'Vendido' : 'Pendiente')
+                    (c.status === 'Disponible'
+                      ? 'Disponible'
+                      : c.status === 'Vendido'
+                        ? 'Vendido'
+                        : 'Pendiente')
+                  const isInactiveRow = c.status === 'Disponible' || c.status === 'Vendido'
+                  const headline = formatPropertyHeadline(c.building, c.unitNumber)
 
                   return (
-                    <tr
+                    <AdminTableRow
                       key={c.id}
-                      onClick={() => {
-                        setEditingContract(c)
-                        setModalInitialMode('view')
-                      }}
-                      className={`hover:bg-muted/30 transition-colors group cursor-pointer ${
-                        c.status === 'Disponible' || c.status === 'Vendido' ? 'opacity-65 hover:opacity-100' : ''
-                      }`}
+                      className={isInactiveRow ? 'bg-[var(--adm-surface-subtle)]/40' : undefined}
                     >
-                      {/* Inmueble */}
                       {visibleColumns.inmueble && (
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-foreground text-sm flex items-center gap-1.5">
-                            <span>{c.building}</span>
-                            <span className="text-primary font-black">N° {c.unitNumber}</span>
-                          </div>
-                          <div className="text-[11px] text-muted-foreground flex items-center gap-2 mt-0.5">
-                            <span className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-semibold">
+                        <AdminTableCell
+                          sticky="left"
+                          className={
+                            isInactiveRow ? 'bg-[var(--adm-surface-subtle)]' : undefined
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingContract(c)
+                              setModalInitialMode('view')
+                            }}
+                            className="adm-focus-ring text-left font-semibold text-[var(--adm-ink)] hover:text-[var(--adm-brand-text)] transition-colors cursor-pointer rounded-[var(--adm-radius-xs)] flex items-center gap-1.5 flex-wrap"
+                          >
+                            {c.building && <span>{c.building}</span>}
+                            <span className="text-[var(--adm-brand-text)] font-bold">
+                              N° {c.unitNumber}
+                            </span>
+                          </button>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--adm-ink-secondary)]">
+                            <span className="rounded-[var(--adm-radius-xs)] bg-[var(--adm-surface-subtle)] border border-[var(--adm-border)] px-1.5 py-0.5 text-[11px] font-medium">
                               {c.propertyType}
                             </span>
-                            {c.rol && <span>ROL: {c.rol}</span>}
+                            {c.rol && <span className="adm-mono text-[11px]">ROL {c.rol}</span>}
                             {c.isAudited && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                                <ClipboardCheck className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[var(--adm-success-ink)]">
+                                <ClipboardCheck className="size-3" aria-hidden="true" />
                                 <span>Rev.</span>
                               </span>
                             )}
                             {c.workOrders && c.workOrders.length > 0 && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-primary">
-                                <Wrench className="w-2.5 h-2.5" />
+                              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[var(--adm-brand-text)]">
+                                <Wrench className="size-3" aria-hidden="true" />
                                 <span>{c.workOrders.length} OT</span>
                               </span>
                             )}
                           </div>
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Tipo Inmueble */}
                       {visibleColumns.tipo && (
-                        <td className="py-3 px-3 text-muted-foreground">
-                          <span className="px-2 py-0.5 rounded-md bg-muted text-[11px] font-medium">
-                            {c.propertyType}
-                          </span>
-                        </td>
+                        <AdminTableCell>
+                          <AdminBadge tone="neutral">{c.propertyType}</AdminBadge>
+                        </AdminTableCell>
                       )}
 
-                      {/* ROL */}
                       {visibleColumns.rol && (
-                        <td className="py-3 px-3 font-mono text-[11px] text-foreground">
-                          {c.rol || <span className="text-muted-foreground text-[10px]">Sin ROL</span>}
-                        </td>
+                        <AdminTableCell className="adm-mono whitespace-nowrap text-[12px]">
+                          {c.rol || <span className="text-[var(--adm-ink-muted)]">—</span>}
+                        </AdminTableCell>
                       )}
 
-                      {/* Bodega */}
                       {visibleColumns.bodega && (
-                        <td className="py-3 px-3 text-foreground font-medium">
-                          {c.storageNumber ? `Bod. ${c.storageNumber}` : <span className="text-muted-foreground">-</span>}
-                        </td>
+                        <AdminTableCell className="whitespace-nowrap">
+                          {c.storageNumber ? (
+                            `Bod. ${c.storageNumber}`
+                          ) : (
+                            <span className="text-[var(--adm-ink-muted)]">—</span>
+                          )}
+                        </AdminTableCell>
                       )}
 
-                      {/* Estacionamiento */}
                       {visibleColumns.estacionamiento && (
-                        <td className="py-3 px-3 text-foreground font-medium">
-                          {c.parkingNumber ? `Est. ${c.parkingNumber}` : <span className="text-muted-foreground">-</span>}
-                        </td>
+                        <AdminTableCell className="whitespace-nowrap">
+                          {c.parkingNumber ? (
+                            `Est. ${c.parkingNumber}`
+                          ) : (
+                            <span className="text-[var(--adm-ink-muted)]">—</span>
+                          )}
+                        </AdminTableCell>
                       )}
 
-                      {/* Empresa */}
                       {visibleColumns.empresa && (
-                        <td className="py-3 px-3">
-                          <span className="px-2 py-1 rounded-md text-[11px] font-bold bg-muted text-foreground border border-border">
-                            {c.company?.code || 'JR'}
-                          </span>
+                        <AdminTableCell>
+                          <AdminBadge tone="neutral">{c.company?.code || 'JR'}</AdminBadge>
                           {c.newAssignee && (
-                            <div className="text-[10px] text-muted-foreground mt-1 truncate max-w-[120px]" title={c.newAssignee}>
+                            <div
+                              className="adm-aux-text mt-1 max-w-[130px] truncate"
+                              title={c.newAssignee}
+                            >
                               {c.newAssignee}
                             </div>
                           )}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Arrendatario */}
                       {visibleColumns.arrendatario && (
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-foreground text-xs flex items-center gap-1.5">
-                            <span>{c.tenantName}</span>
+                        <AdminTableCell>
+                          <div className="flex items-center gap-1.5 font-medium text-[var(--adm-ink)]">
+                            <span className="line-clamp-1">{c.tenantName}</span>
                             {isIncomplete && (
-                              <span
-                                className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
-                                title="Ficha con datos incompletos"
-                              />
+                              <AdminTooltip content="Ficha con datos incompletos" side="top">
+                                <span
+                                  aria-label="Ficha con datos incompletos"
+                                  className="size-2 rounded-full bg-[var(--adm-warning-dot)] shrink-0"
+                                />
+                              </AdminTooltip>
                             )}
                           </div>
                           {c.tenantRut && (
-                            <div className="text-[11px] text-muted-foreground mt-0.5">
-                              RUT: {c.tenantRut}
+                            <div className="adm-mono mt-0.5 text-[12px] text-[var(--adm-ink-secondary)]">
+                              {c.tenantRut}
                             </div>
                           )}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* RUT */}
                       {visibleColumns.rut && (
-                        <td className="py-3 px-3 font-mono text-[11px] text-foreground">
-                          {c.tenantRut || <span className="text-muted-foreground text-[10px]">Sin RUT</span>}
-                        </td>
+                        <AdminTableCell className="adm-mono whitespace-nowrap text-[12px]">
+                          {c.tenantRut || <span className="text-[var(--adm-ink-muted)]">—</span>}
+                        </AdminTableCell>
                       )}
 
-                      {/* Teléfono */}
                       {visibleColumns.telefono && (
-                        <td className="py-3 px-3">
+                        <AdminTableCell className="whitespace-nowrap text-[12px]">
                           {c.tenantPhone ? (
-                            <div className="flex items-center gap-1 text-[11px] text-foreground">
-                              <Phone className="w-3 h-3 text-muted-foreground shrink-0" />
-                              <span>{c.tenantPhone}</span>
-                            </div>
+                            <span className="inline-flex items-center gap-1.5">
+                              <Phone
+                                className="size-3.5 text-[var(--adm-ink-muted)] shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="adm-tabular">{c.tenantPhone}</span>
+                            </span>
                           ) : (
-                            <span className="text-muted-foreground text-[10px]">-</span>
+                            <span className="text-[var(--adm-ink-muted)]">—</span>
                           )}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Correo */}
                       {visibleColumns.correo && (
-                        <td className="py-3 px-3">
+                        <AdminTableCell className="text-[12px]">
                           {c.tenantEmail ? (
-                            <div className="flex items-center gap-1 text-[10px] text-muted-foreground truncate max-w-[150px]" title={c.tenantEmail}>
-                              <Mail className="w-3 h-3 shrink-0" />
-                              <span>{c.tenantEmail}</span>
-                            </div>
+                            <span
+                              className="inline-flex items-center gap-1.5 text-[var(--adm-ink-secondary)] max-w-[190px] truncate"
+                              title={c.tenantEmail}
+                            >
+                              <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{c.tenantEmail}</span>
+                            </span>
                           ) : (
-                            <span className="text-muted-foreground text-[10px]">-</span>
+                            <span className="text-[var(--adm-ink-muted)]">—</span>
                           )}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Aval / Contacto */}
                       {visibleColumns.aval && (
-                        <td className="py-3 px-3 text-[11px]">
+                        <AdminTableCell className="text-[12px]">
                           {c.otherContactInfo || c.guarantorRelation ? (
                             <div>
-                              <div className="font-medium text-foreground">{c.otherContactInfo || 'Contacto'}</div>
-                              <div className="text-[10px] text-muted-foreground">{c.guarantorRelation} {c.guarantorPhone}</div>
+                              <div className="font-medium text-[var(--adm-ink)]">
+                                {c.otherContactInfo || 'Contacto'}
+                              </div>
+                              <div className="adm-aux-text">
+                                {c.guarantorRelation} {c.guarantorPhone}
+                              </div>
                             </div>
                           ) : (
-                            <span className="text-muted-foreground text-[10px]">-</span>
+                            <span className="text-[var(--adm-ink-muted)]">—</span>
                           )}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Fecha Contrato */}
                       {visibleColumns.fechaContrato && (
-                        <td className="py-3 px-3 text-xs text-foreground font-medium">
+                        <AdminTableCell className="whitespace-nowrap">
                           {c.contractDate ? (
-                            <span className="px-2 py-0.5 rounded bg-muted/60 font-mono text-[11px]">
+                            <span className="adm-mono rounded-[var(--adm-radius-xs)] bg-[var(--adm-surface-subtle)] border border-[var(--adm-border)] px-2 py-0.5 text-[12px] text-[var(--adm-ink)]">
                               {c.contractDate}
                             </span>
                           ) : (
-                            <span className="text-muted-foreground text-[10px]">Sin fecha</span>
+                            <span className="adm-aux-text">Sin fecha</span>
                           )}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Renovación */}
                       {visibleColumns.renovacion && (
-                        <td className="py-3 px-3 text-[11px] text-muted-foreground">
+                        <AdminTableCell className="whitespace-nowrap text-[12px] text-[var(--adm-ink-secondary)]">
                           {c.renewalPeriod || '1 AÑO'}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Arriendo Base */}
                       {visibleColumns.arriendoBase && (
-                        <td className="py-3 px-3 text-right font-medium text-foreground">
+                        <AdminTableCell align="right" numeric>
                           ${c.baseRent.toLocaleString('es-CL')}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* % Reajuste */}
                       {visibleColumns.reajustePorc && (
-                        <td className="py-3 px-3 text-right text-[11px] text-muted-foreground">
-                          {c.adjustmentPercentage ? `${(c.adjustmentPercentage * 100).toFixed(1)}%` : '-'}
-                        </td>
+                        <AdminTableCell
+                          align="right"
+                          numeric
+                          className="text-[var(--adm-ink-secondary)]"
+                        >
+                          {c.adjustmentPercentage
+                            ? `${normalizePercentToDisplay(c.adjustmentPercentage).toLocaleString('es-CL', { maximumFractionDigits: 2 })}%`
+                            : '—'}
+                        </AdminTableCell>
                       )}
 
-                      {/* Reajuste $ */}
                       {visibleColumns.reajusteMonto && (
-                        <td className="py-3 px-3 text-right text-[11px] text-muted-foreground">
-                          {c.adjustmentAmount ? `$${c.adjustmentAmount.toLocaleString('es-CL')}` : '-'}
-                        </td>
+                        <AdminTableCell
+                          align="right"
+                          numeric
+                          className="text-[var(--adm-ink-secondary)]"
+                        >
+                          {c.adjustmentAmount
+                            ? `$${c.adjustmentAmount.toLocaleString('es-CL')}`
+                            : '—'}
+                        </AdminTableCell>
                       )}
 
-                      {/* Valor T */}
                       {visibleColumns.valorT && (
-                        <td className="py-3 px-3 text-right font-bold text-foreground">
+                        <AdminTableCell align="right" numeric className="font-semibold">
                           ${c.totalRent.toLocaleString('es-CL')}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Total a Pagar */}
                       {visibleColumns.total && (
-                        <td className="py-3 px-3 text-right font-black text-primary text-sm">
+                        <AdminTableCell
+                          align="right"
+                          numeric
+                          className="font-bold text-[var(--adm-brand-text)]"
+                        >
                           ${totalPayable.toLocaleString('es-CL')}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Saldo Pendiente */}
                       {visibleColumns.saldoPendiente && (
-                        <td className="py-3 px-3 text-right font-bold">
+                        <AdminTableCell align="right" numeric className="font-semibold">
                           {pendingBalance === 0 ? (
-                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">$0</span>
+                            <span className="text-[var(--adm-success-ink)]">$0</span>
                           ) : pendingBalance < 0 ? (
-                            <span className="text-yellow-600 dark:text-yellow-400" title="Saldo a favor">
+                            <span
+                              className="text-[var(--adm-info-ink)]"
+                              title="Saldo a favor"
+                            >
                               -${Math.abs(pendingBalance).toLocaleString('es-CL')}
                             </span>
                           ) : (
-                            <span className="text-amber-600 dark:text-amber-400" title="Saldo pendiente de pago">
+                            <span
+                              className="text-[var(--adm-warning-ink)]"
+                              title="Saldo pendiente de pago"
+                            >
                               ${pendingBalance.toLocaleString('es-CL')}
                             </span>
                           )}
-                        </td>
+                        </AdminTableCell>
                       )}
 
-                      {/* Garantía */}
                       {visibleColumns.garantia && (
-                        <td className="py-3 px-3 text-right text-[11px] text-muted-foreground">
-                          {c.guaranteeAmount ? `$${c.guaranteeAmount.toLocaleString('es-CL')}` : '-'}
-                        </td>
+                        <AdminTableCell
+                          align="right"
+                          numeric
+                          className="text-[var(--adm-ink-secondary)]"
+                        >
+                          {c.guaranteeAmount
+                            ? `$${c.guaranteeAmount.toLocaleString('es-CL')}`
+                            : '—'}
+                        </AdminTableCell>
                       )}
 
-                      {/* Gastos Comunes */}
                       {visibleColumns.gastosComunes && (
-                        <td className="py-3 px-3 text-right text-[11px] text-muted-foreground">
-                          {c.expensesCharge ? `$${c.expensesCharge.toLocaleString('es-CL')}` : '-'}
-                        </td>
+                        <AdminTableCell
+                          align="right"
+                          numeric
+                          className="text-[var(--adm-ink-secondary)]"
+                        >
+                          {c.expensesCharge
+                            ? `$${c.expensesCharge.toLocaleString('es-CL')}`
+                            : '—'}
+                        </AdminTableCell>
                       )}
 
-                      {/* Arriendo Anterior */}
                       {visibleColumns.arriendoAnterior && (
-                        <td className="py-3 px-3 text-right text-[11px] text-muted-foreground">
-                          {c.previousRent ? `$${c.previousRent.toLocaleString('es-CL')}` : '-'}
-                        </td>
+                        <AdminTableCell
+                          align="right"
+                          numeric
+                          className="text-[var(--adm-ink-secondary)]"
+                        >
+                          {c.previousRent
+                            ? `$${c.previousRent.toLocaleString('es-CL')}`
+                            : '—'}
+                        </AdminTableCell>
                       )}
 
-                      {/* Estado Propiedad */}
                       {visibleColumns.estadoPropiedad && (
-                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <div className="relative inline-block text-left">
-                            <button
-                              type="button"
-                              onClick={() => setStatusMenuContractId(statusMenuContractId === c.id ? null : c.id)}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-wide uppercase transition-all hover:scale-105 cursor-pointer shadow-xs ${
-                                c.status === 'Ocupado'
-                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20'
-                                  : c.status === 'Disponible'
-                                  ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 hover:bg-blue-500/20'
-                                  : c.status === 'Vendido'
-                                  ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 hover:bg-purple-500/20'
-                                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 hover:bg-amber-500/20'
-                              }`}
-                              title="Haz clic para cambiar el estado de la propiedad"
-                            >
-                              <span className={`w-1.5 h-1.5 rounded-full ${
-                                c.status === 'Ocupado' ? 'bg-emerald-500' :
-                                c.status === 'Disponible' ? 'bg-blue-500' :
-                                c.status === 'Vendido' ? 'bg-purple-500' : 'bg-amber-500'
-                              }`} />
-                              <span>{c.status}</span>
-                              <ChevronDown className="w-2.5 h-2.5 opacity-60" />
-                            </button>
-
-                            {statusMenuContractId === c.id && (
-                              <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1.5 w-52 p-1.5 bg-card border border-border rounded-xl shadow-2xl z-50 space-y-1 animate-in fade-in-50 zoom-in-95 duration-100 text-left">
-                                <div className="text-[10px] font-bold text-muted-foreground uppercase px-2 py-1 border-b border-border/50">
-                                  Cambiar Estado
-                                </div>
-                                {[
-                                  { id: 'Ocupado', label: 'Ocupado', desc: 'Contrato y arrendatario activo', color: 'text-emerald-600 dark:text-emerald-400', dot: 'bg-emerald-500' },
-                                  { id: 'Disponible', label: 'Disponible', desc: 'Vacante / Limpia para arriendo', color: 'text-blue-600 dark:text-blue-400', dot: 'bg-blue-500' },
-                                  { id: 'Vendido', label: 'Vendido', desc: 'Inmueble vendido / enajenado', color: 'text-purple-600 dark:text-purple-400', dot: 'bg-purple-500' },
-                                  { id: 'En Retiro', label: 'En Retiro', desc: 'Fuera de uso / remodelación', color: 'text-amber-600 dark:text-amber-400', dot: 'bg-amber-500' },
-                                ].map((item) => (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    onClick={() => handleQuickStatusChange(c, item.id)}
-                                    className={`w-full text-left px-2 py-1.5 rounded-lg text-xs font-semibold flex items-start gap-2 transition-colors cursor-pointer ${
-                                      c.status === item.id ? 'bg-primary/10 text-primary font-bold' : 'hover:bg-muted text-muted-foreground hover:text-foreground'
-                                    }`}
-                                  >
-                                    <span className={`w-2 h-2 rounded-full ${item.dot} mt-1 shrink-0`} />
-                                    <div>
-                                      <div className={`font-bold ${item.color}`}>{item.label}</div>
-                                      <div className="text-[10px] text-muted-foreground leading-tight">{item.desc}</div>
-                                    </div>
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </td>
-                      )}
-
-                      {/* Estado de Pago */}
-                      {visibleColumns.estadoPago && (
-                        <td className="py-3 px-3 text-center">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide ${
-                              paymentStatus === 'Pagado'
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                                : paymentStatus === 'Pendiente'
-                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                                : paymentStatus === 'Saldo a Favor'
-                                ? 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border border-yellow-500/20'
-                                : paymentStatus === 'Disponible'
-                                ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20'
-                                : paymentStatus === 'Vendido'
-                                ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20'
-                                : 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border border-zinc-500/20'
-                            }`}
-                          >
-                            {paymentStatus}
-                          </span>
-                        </td>
-                      )}
-
-                      {/* Acciones */}
-                      {visibleColumns.acciones && (
-                        <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setEditingContract(c)
-                                setModalInitialMode('view')
-                              }}
-                              className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
-                              title="Ver ficha de la propiedad"
-                            >
-                              <FileText className="w-4 h-4" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setEditingContract(c)
-                                setModalInitialMode('edit')
-                              }}
-                              className="p-1.5 text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
-                              title="Editar con lápiz"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-
-                            {isSuperadmin && (
+                        <AdminTableCell align="center">
+                          <AdminPopover
+                            open={statusMenuContractId === c.id}
+                            onOpenChange={(open) => setStatusMenuContractId(open ? c.id : null)}
+                            align="center"
+                            trigger={
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleDelete(c.id, `${c.building} ${c.unitNumber}`)
-                                }}
-                                className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
-                                title="Eliminar propiedad"
+                                aria-label={`Cambiar estado de ${headline} (actual: ${c.status})`}
+                                aria-expanded={statusMenuContractId === c.id}
+                                className="adm-focus-ring inline-flex items-center gap-1 rounded-[var(--adm-radius-full)] cursor-pointer"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <AdminBadge tone={getPropertyStatusTone(c.status)} shape="pill" dot>
+                                  <span>{c.status}</span>
+                                  <ChevronDown className="size-3 opacity-75" aria-hidden="true" />
+                                </AdminBadge>
                               </button>
+                            }
+                          >
+                            <div className="w-56 space-y-1">
+                              <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--adm-ink-muted)] border-b border-[var(--adm-border)]">
+                                Cambiar Estado
+                              </div>
+                              {[
+                                {
+                                  id: 'Ocupado',
+                                  label: 'Ocupado',
+                                  desc: 'Contrato y arrendatario activo',
+                                  dot: 'bg-[var(--adm-success-dot)]',
+                                },
+                                {
+                                  id: 'Disponible',
+                                  label: 'Disponible',
+                                  desc: 'Vacante / Limpia para arriendo',
+                                  dot: 'bg-[var(--adm-info-dot)]',
+                                },
+                                {
+                                  id: 'Vendido',
+                                  label: 'Vendido',
+                                  desc: 'Inmueble vendido / enajenado',
+                                  dot: 'bg-[var(--adm-purple-dot)]',
+                                },
+                                {
+                                  id: 'En Retiro',
+                                  label: 'En Retiro',
+                                  desc: 'Fuera de uso / remodelación',
+                                  dot: 'bg-[var(--adm-warning-dot)]',
+                                },
+                              ].map((item) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => handleQuickStatusChange(c, item.id)}
+                                  className={cn(
+                                    'adm-focus-ring flex w-full items-start gap-2.5 rounded-[var(--adm-radius-sm)] px-2.5 py-2 text-left transition-colors cursor-pointer',
+                                    c.status === item.id
+                                      ? 'bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] font-semibold'
+                                      : 'hover:bg-[var(--adm-surface-hover)] text-[var(--adm-ink)]'
+                                  )}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn('mt-1.5 size-2 rounded-full shrink-0', item.dot)}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="text-[13px] font-semibold leading-tight">
+                                      {item.label}
+                                    </div>
+                                    <div className="adm-aux-text mt-0.5 leading-tight">
+                                      {item.desc}
+                                    </div>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          </AdminPopover>
+                        </AdminTableCell>
+                      )}
+
+                      {visibleColumns.estadoPago && (
+                        <AdminTableCell align="center">
+                          <AdminBadge tone={getPaymentStatusTone(paymentStatus)} shape="pill" dot>
+                            {paymentStatus}
+                          </AdminBadge>
+                        </AdminTableCell>
+                      )}
+
+                      {visibleColumns.acciones && (
+                        <AdminTableCell
+                          align="center"
+                          sticky="right"
+                          className={
+                            isInactiveRow ? 'bg-[var(--adm-surface-subtle)]' : undefined
+                          }
+                        >
+                          <div className="flex items-center justify-center gap-1">
+                            <AdminTooltip content="Ver ficha" side="top">
+                              <AdminButton
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Ver ficha de ${headline}`}
+                                onClick={() => {
+                                  setEditingContract(c)
+                                  setModalInitialMode('view')
+                                }}
+                              >
+                                <FileText className="size-4" aria-hidden="true" />
+                              </AdminButton>
+                            </AdminTooltip>
+
+                            <AdminTooltip content="Editar ficha" side="top">
+                              <AdminButton
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Editar ficha de ${headline}`}
+                                className="text-[var(--adm-brand-text)] hover:bg-[var(--adm-brand-tint)]"
+                                onClick={() => {
+                                  setEditingContract(c)
+                                  setModalInitialMode('edit')
+                                }}
+                              >
+                                <Pencil className="size-4" aria-hidden="true" />
+                              </AdminButton>
+                            </AdminTooltip>
+
+                            {isSuperadmin && (
+                              <AdminTooltip content="Eliminar propiedad" side="top">
+                                <AdminButton
+                                  type="button"
+                                  variant="destructive-ghost"
+                                  size="icon"
+                                  aria-label={`Eliminar ${headline}`}
+                                  onClick={() => handleDelete(c.id, headline)}
+                                >
+                                  <Trash2 className="size-4" aria-hidden="true" />
+                                </AdminButton>
+                              </AdminTooltip>
                             )}
                           </div>
-                        </td>
+                        </AdminTableCell>
                       )}
-                    </tr>
+                    </AdminTableRow>
                   )
                 })
               )}
-            </tbody>
-          </table>
-        </div>
+            </AdminTableBody>
+          </AdminTable>
         )}
 
-        {/* Paginación */}
+        {/* Paginación accesible */}
         {totalPages > 1 && (
-          <div className="px-5 py-3 border-t border-border flex items-center justify-between bg-muted/10 text-xs">
-            <span className="text-muted-foreground">
-              Página <span className="font-bold text-foreground">{currentPage}</span> de <span className="font-bold text-foreground">{totalPages}</span>
+          <nav
+            aria-label="Paginación de propiedades"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--adm-radius-lg)] border border-[var(--adm-border)] bg-[var(--adm-surface)] px-4 py-2.5 text-[13px]"
+          >
+            <span className="text-[var(--adm-ink-secondary)]">
+              Página{' '}
+              <strong className="adm-tabular font-semibold text-[var(--adm-ink)]">
+                {safeCurrentPage}
+              </strong>{' '}
+              de{' '}
+              <strong className="adm-tabular font-semibold text-[var(--adm-ink)]">
+                {totalPages}
+              </strong>
             </span>
 
             <div className="flex items-center gap-1">
-              <button
+              <AdminButton
                 type="button"
-                disabled={currentPage === 1}
+                variant="secondary"
+                size="icon"
+                disabled={safeCurrentPage === 1}
+                aria-label="Primera página"
+                onClick={() => setCurrentPage(1)}
+              >
+                <ChevronsLeft className="size-4" aria-hidden="true" />
+              </AdminButton>
+              <AdminButton
+                type="button"
+                variant="secondary"
+                size="icon"
+                disabled={safeCurrentPage === 1}
+                aria-label="Página anterior"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="p-1.5 rounded-lg border border-border text-foreground hover:bg-muted disabled:opacity-40 transition-colors cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
+                <ChevronLeft className="size-4" aria-hidden="true" />
+              </AdminButton>
 
-              <div className="px-2 font-bold text-foreground">{currentPage}</div>
+              <span className="adm-tabular px-3 text-[13px] font-semibold text-[var(--adm-ink)]">
+                {safeCurrentPage} / {totalPages}
+              </span>
 
-              <button
+              <AdminButton
                 type="button"
-                disabled={currentPage === totalPages}
+                variant="secondary"
+                size="icon"
+                disabled={safeCurrentPage === totalPages}
+                aria-label="Página siguiente"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="p-1.5 rounded-lg border border-border text-foreground hover:bg-muted disabled:opacity-40 transition-colors cursor-pointer"
               >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </AdminButton>
+              <AdminButton
+                type="button"
+                variant="secondary"
+                size="icon"
+                disabled={safeCurrentPage === totalPages}
+                aria-label="Última página"
+                onClick={() => setCurrentPage(totalPages)}
+              >
+                <ChevronsRight className="size-4" aria-hidden="true" />
+              </AdminButton>
             </div>
-          </div>
+          </nav>
         )}
       </div>
 
-      {/* Modal Personalización de Columnas */}
-      {showColumnModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-card border border-border w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-muted/20">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-5 h-5 text-primary" />
-                <h3 className="text-base font-bold text-foreground">
-                  Personalizar Columnas de la Tabla
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowColumnModal(false)}
-                className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      {/* ========================================================================= */}
+      {/* 5. DIÁLOGO ACCESIBLE DE PERSONALIZACIÓN DE COLUMNAS */}
+      {/* ========================================================================= */}
+      <AdminDialog
+        open={showColumnModal}
+        onOpenChange={setShowColumnModal}
+        title="Personalizar columnas de Vista Matriz"
+        description="Selecciona los campos visibles. Tus preferencias se guardan automáticamente en este navegador."
+        size="lg"
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="text-[13px] text-[var(--adm-ink-secondary)]">
+              <strong className="adm-tabular font-semibold text-[var(--adm-ink)]">
+                {activeColumnsCount}
+              </strong>{' '}
+              de {ALL_COLUMNS.length} columnas activas
+            </span>
+            <AdminButton type="button" variant="primary" onClick={() => setShowColumnModal(false)}>
+              Aplicar y cerrar
+            </AdminButton>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          {/* Presets rápidos + Acciones */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--adm-border)] pb-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {COLUMN_PRESETS.map((preset) => (
+                <AdminButton
+                  key={preset.id}
+                  type="button"
+                  size="sm"
+                  variant={activePreset === preset.id ? 'primary' : 'subtle'}
+                  onClick={() => applyColumnPreset(preset.id)}
+                >
+                  {preset.label}
+                </AdminButton>
+              ))}
             </div>
-
-            {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-5 text-xs">
-              <p className="text-muted-foreground text-xs">
-                Selecciona los campos que deseas visualizar en la tabla del Maestro de Arriendos. Tu configuración se guardará automáticamente en este navegador.
-              </p>
-
-              {/* Botones de acción rápida */}
-              <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-border">
-                <button
-                  type="button"
-                  onClick={() => setAllColumns(true)}
-                  className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground font-semibold cursor-pointer"
-                >
-                  Seleccionar Todas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAllColumns(false)}
-                  className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground font-semibold cursor-pointer"
-                >
-                  Deseleccionar Todas
-                </button>
-                <button
-                  type="button"
-                  onClick={resetColumns}
-                  className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground flex items-center gap-1 font-semibold cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Restaurar Predeterminado</span>
-                </button>
-              </div>
-
-              {/* Agrupación de columnas */}
-              {(['Inmueble', 'Arrendatario', 'Contrato', 'Valores', 'Estados'] as const).map((groupName) => {
-                const groupCols = ALL_COLUMNS.filter((c) => c.group === groupName)
-
-                return (
-                  <div key={groupName} className="space-y-2">
-                    <h4 className="text-[11px] font-black uppercase tracking-wider text-primary">
-                      {groupName}
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                      {groupCols.map((col) => {
-                        const isChecked = !!visibleColumns[col.key]
-
-                        return (
-                          <label
-                            key={col.key}
-                            className={`flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition-all ${
-                              isChecked
-                                ? 'bg-primary/5 border-primary/30 text-foreground font-semibold'
-                                : 'bg-background border-border text-muted-foreground hover:border-border/80'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => toggleColumn(col.key)}
-                              className="rounded border-border text-primary focus:ring-primary w-4 h-4 cursor-pointer"
-                            />
-                            <span className="text-xs truncate">{col.label}</span>
-                          </label>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-3 border-t border-border bg-muted/20 flex justify-between items-center">
-              <span className="text-xs text-muted-foreground">
-                <span className="font-bold text-foreground">{activeColumnsCount}</span> columnas activas
-              </span>
-              <button
+            <div className="flex flex-wrap items-center gap-1.5">
+              <AdminButton
                 type="button"
-                onClick={() => setShowColumnModal(false)}
-                className="px-5 py-2 bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs rounded-xl shadow-xs cursor-pointer"
+                variant="secondary"
+                size="sm"
+                onClick={() => setAllColumns(true)}
               >
-                Aplicar y Cerrar
-              </button>
+                Todas
+              </AdminButton>
+              <AdminButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setAllColumns(false)}
+              >
+                Ninguna
+              </AdminButton>
+              <AdminButton type="button" variant="ghost" size="sm" onClick={resetColumns}>
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                <span>Restaurar</span>
+              </AdminButton>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Modal de Ficha / Edición */}
+          {(['Inmueble', 'Arrendatario', 'Contrato', 'Valores', 'Estados'] as const).map(
+            (groupName) => {
+              const groupCols = ALL_COLUMNS.filter((c) => c.group === groupName)
+
+              return (
+                <div key={groupName} className="space-y-2">
+                  <h3 className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[var(--adm-brand-text)]">
+                    {groupName}
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+                    {groupCols.map((col) => {
+                      const isChecked = !!visibleColumns[col.key]
+
+                      return (
+                        <label
+                          key={col.key}
+                          className={cn(
+                            'adm-focus-ring flex items-center gap-2.5 rounded-[var(--adm-radius-md)] border px-3 py-2 text-[13px] cursor-pointer transition-colors',
+                            isChecked
+                              ? 'border-[var(--adm-brand-tint-border)] bg-[var(--adm-brand-tint)] text-[var(--adm-ink)] font-medium'
+                              : 'border-[var(--adm-border)] bg-[var(--adm-surface)] text-[var(--adm-ink-secondary)] hover:border-[var(--adm-border-control)]'
+                          )}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleColumn(col.key)}
+                            className="size-4 rounded border-[var(--adm-border-control)] accent-[var(--adm-brand)] cursor-pointer"
+                          />
+                          <span className="truncate">{col.label}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            }
+          )}
+        </div>
+      </AdminDialog>
+
+      {/* ========================================================================= */}
+      {/* 6. DIÁLOGO DE CONFIRMACIÓN ACCESIBLE (REEMPLAZA window.confirm) */}
+      {/* ========================================================================= */}
+      <AdminConfirmDialog
+        open={Boolean(confirmState)}
+        onOpenChange={(open) => {
+          if (!open && !isConfirmLoading) setConfirmState(null)
+        }}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirmar'}
+        variant={confirmState?.variant || 'warning'}
+        loading={isConfirmLoading}
+        onConfirm={async () => {
+          if (!confirmState) return
+          setIsConfirmLoading(true)
+          try {
+            await confirmState.onConfirm()
+          } finally {
+            setIsConfirmLoading(false)
+            setConfirmState(null)
+          }
+        }}
+      />
+
+      {/* ========================================================================= */}
+      {/* 7. FICHA DE PROPIEDAD / CONTRATO (PANEL LATERAL EVALUABLE / MODAL) */}
+      {/* ========================================================================= */}
       {(editingContract || isCreating) && (
         <ContractEditModal
           key={editingContract?.id || 'new-contract'}

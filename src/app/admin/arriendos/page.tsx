@@ -144,7 +144,7 @@ export default async function ArriendosAdminPage() {
   }))
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8">
+    <div className="w-full min-w-0">
       <ArriendosManager
         initialContracts={formattedContracts}
         companies={companies}

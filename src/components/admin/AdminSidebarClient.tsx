@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import {
   Building,
-  Users,
   Printer,
   Image as ImageIcon,
   FileText,
@@ -15,15 +14,12 @@ import {
   Receipt,
   MapPin,
   Shield,
-  ChevronLeft,
-  ChevronRight,
   ExternalLink,
   Sun,
   Moon,
   LogOut,
   Menu,
   X,
-  Crown,
   Globe,
   LayoutDashboard,
   Mail,
@@ -36,7 +32,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useTheme } from '@/components/ThemeProvider';
+import { useAdminTheme } from '@/components/admin/AdminThemeProvider';
+import { AdminTooltip } from '@/components/admin/ui/AdminTooltip';
 import { PermissionsMatrix } from '@/lib/permissions-config';
 
 interface AdminSidebarProps {
@@ -54,7 +51,7 @@ interface NavItem {
   key: string;
   name: string;
   href: string;
-  icon: any;
+  icon: React.ComponentType<{ className?: string }>;
   description: string;
   badge?: string;
 }
@@ -65,44 +62,75 @@ interface NavGroup {
   items: NavItem[];
 }
 
+const SIDEBAR_STORAGE_KEY = 'nys-admin-sidebar-collapsed';
+const SIDEBAR_EVENT = 'nys-admin-sidebar-change';
+
+function subscribeSidebarState(callback: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SIDEBAR_STORAGE_KEY) callback();
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener(SIDEBAR_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    window.removeEventListener(SIDEBAR_EVENT, callback);
+  };
+}
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps) {
   const pathname = usePathname();
-  const { theme, setTheme } = useTheme();
+  const { adminTheme, toggleAdminTheme, isMounted } = useAdminTheme();
 
-  // Estados: Colapso de sidebar desktop y Drawer móvil
-  const [isCollapsed, setIsCollapsed] = useState(false);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
+  // Estados: Colapso de sidebar desktop (persistido) y Drawer móvil (se cierra automáticamente al cambiar ruta)
+  const isCollapsed = useSyncExternalStore(
+    subscribeSidebarState,
+    readSidebarCollapsed,
+    () => false
+  );
+  const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null);
+  const isMobileOpen = mobileOpenPath === pathname;
 
-  // Inicializar estado guardado en localStorage
-  useEffect(() => {
-    setIsMounted(true);
-    const saved = localStorage.getItem('nys-admin-sidebar-collapsed');
-    if (saved !== null) {
-      setIsCollapsed(saved === 'true');
-    }
-  }, []);
+  const setIsMobileOpen = (open: boolean) => {
+    setMobileOpenPath(open ? pathname : null);
+  };
 
   // Guardar preferencia de colapso
   const toggleCollapse = () => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem('nys-admin-sidebar-collapsed', String(next));
-      return next;
-    });
+    const next = !readSidebarCollapsed();
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+    } catch {
+      // Ignorar
+    }
+    window.dispatchEvent(new Event(SIDEBAR_EVENT));
   };
 
-  // Cerrar drawer móvil al cambiar de ruta
+  // Permitir cerrar drawer móvil con tecla Escape (WCAG 2.2 AA)
   useEffect(() => {
-    setIsMobileOpen(false);
-  }, [pathname]);
+    if (!isMobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileOpenPath(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileOpen]);
 
   // Si estamos en login administrativo, renderizar directo sin layout
   if (pathname?.startsWith('/admin/login')) {
-    return <div className="min-h-screen bg-background">{children}</div>;
+    return <div className="min-h-screen">{children}</div>;
   }
 
-  // Verificación de permisos según rol
+  // Verificación de permisos según rol (conservada exactamente igual)
   function hasPermission(key: string): boolean {
     if (!currentUser) {
       return (
@@ -142,7 +170,7 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
     return Boolean(modPerm?.view);
   }
 
-  // Definición de grupos y enlaces del sistema
+  // Definición de grupos y enlaces del sistema (100% conservados)
   const rawGroups: NavGroup[] = [
     {
       id: 'mantencion',
@@ -322,26 +350,37 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
         .join('')
     : 'US';
 
+  const isDark = isMounted && adminTheme === 'dark';
+
   return (
-    <div className="min-h-screen bg-background text-foreground flex print:block print:bg-white print:min-h-0" suppressHydrationWarning>
+    <div
+      className="min-h-screen bg-[var(--adm-bg)] text-[var(--adm-ink)] flex print:block print:bg-white print:min-h-0"
+      suppressHydrationWarning
+    >
       {/* ========================================================================= */}
       {/* 1. SIDEBAR LATERAL IZQUIERDO (DESKTOP) */}
       {/* ========================================================================= */}
       <aside
         className={cn(
-          'hidden lg:flex print:hidden flex-col fixed inset-y-0 left-0 z-40 bg-card border-r border-border transition-all duration-300 ease-in-out shadow-xs select-none',
-          isCollapsed ? 'w-20' : 'w-64'
+          'hidden lg:flex print:hidden flex-col fixed inset-y-0 left-0 z-40',
+          'bg-[var(--adm-surface-subtle)] border-r border-[var(--adm-border)]',
+          'transition-[width] duration-200 ease-out select-none',
+          isCollapsed ? 'w-[68px]' : 'w-60'
         )}
       >
-        {/* Header del Sidebar (Logo + Toggle) */}
+        {/* Header del Sidebar (Logo corporativo NyS) */}
         <div
           className={cn(
-            'h-16 flex items-center border-b border-border px-4 transition-all',
+            'h-14 flex items-center border-b border-[var(--adm-border)] px-3.5 shrink-0',
             isCollapsed ? 'justify-center' : 'justify-between'
           )}
         >
-          <Link href="/admin" className="flex items-center gap-3 group shrink-0">
-            <div className="relative h-8 w-10 shrink-0 transition-transform group-hover:scale-105">
+          <Link
+            href="/admin"
+            className="adm-focus-ring flex items-center gap-2.5 rounded-[var(--adm-radius-sm)] py-1 group shrink-0"
+            aria-label="Ir al inicio de NyS Admin"
+          >
+            <div className="relative h-7 w-9 shrink-0">
               <Image
                 src="/logo-nys.png"
                 alt="NyS Admin"
@@ -353,58 +392,34 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
             </div>
             {!isCollapsed && (
               <div className="flex flex-col">
-                <span className="font-black text-sm tracking-tight leading-tight text-foreground flex items-center gap-1">
+                <span className="font-bold text-[14px] tracking-tight leading-tight text-[var(--adm-ink)] flex items-center gap-1">
                   <span>NyS</span>
-                  <span className="text-primary">Admin</span>
+                  <span className="text-[var(--adm-brand-text)]">Admin</span>
                 </span>
-                <span className="text-[10px] text-muted-foreground font-semibold">
+                <span className="adm-aux-text font-medium leading-tight">
                   Gestión Corporativa
                 </span>
               </div>
             )}
           </Link>
-
-          {!isCollapsed && (
-            <button
-              type="button"
-              onClick={toggleCollapse}
-              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              title="Contraer barra lateral"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
-          )}
         </div>
 
-        {/* Botón rápido para expandir si está colapsado */}
-        {isCollapsed && (
-          <div className="pt-2 px-2 flex justify-center">
-            <button
-              type="button"
-              onClick={toggleCollapse}
-              className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              title="Expandir barra lateral"
-            >
-              <PanelLeftOpen className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
         {/* Cuerpo de Enlaces de Navegación */}
-        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6 scrollbar-thin">
+        <nav
+          aria-label="Navegación administrativa"
+          className="adm-scrollbar flex-1 overflow-y-auto px-2.5 py-3.5 space-y-5"
+        >
           {visibleGroups.map((group) => (
             <div key={group.id} className="space-y-1">
-              {/* Título de categoría */}
               {!isCollapsed ? (
-                <div className="px-3 pb-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground/70">
+                <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--adm-ink-muted)]">
                   {group.name}
                 </div>
               ) : (
-                <div className="h-px bg-border/60 mx-2 my-2" />
+                <div className="h-px bg-[var(--adm-border)] mx-2 my-2" aria-hidden="true" />
               )}
 
-              {/* Items del grupo */}
-              <div className="space-y-1">
+              <ul className="space-y-0.5">
                 {group.items.map((item) => {
                   const isActive =
                     item.href === '/admin'
@@ -412,75 +427,76 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
                       : pathname.startsWith(item.href);
                   const ItemIcon = item.icon;
 
-                  return (
-                    <div key={item.href} className="relative group/item">
-                      <Link
-                        href={item.href}
+                  const linkEl = (
+                    <Link
+                      href={item.href}
+                      aria-current={isActive ? 'page' : undefined}
+                      aria-label={isCollapsed ? item.name : undefined}
+                      className={cn(
+                        'adm-focus-ring flex items-center gap-2.5 px-2.5 py-2 rounded-[var(--adm-radius-sm)] text-[13px] transition-colors duration-150',
+                        isActive
+                          ? 'bg-[var(--adm-brand)] text-[var(--adm-brand-foreground)] font-semibold shadow-[var(--adm-shadow-sm)]'
+                          : 'text-[var(--adm-ink-secondary)] font-medium hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]',
+                        isCollapsed && 'justify-center px-0'
+                      )}
+                    >
+                      <ItemIcon
                         className={cn(
-                          'flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all',
+                          'size-4 shrink-0',
                           isActive
-                            ? 'bg-primary text-primary-foreground font-bold shadow-xs shadow-primary/25'
-                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/70',
-                          isCollapsed ? 'justify-center px-0' : ''
+                            ? 'text-[var(--adm-brand-foreground)]'
+                            : 'text-[var(--adm-ink-muted)]'
                         )}
-                        title={isCollapsed ? item.name : undefined}
-                      >
-                        <ItemIcon
-                          className={cn(
-                            'w-4 h-4 shrink-0 transition-transform group-hover/item:scale-110',
-                            isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover/item:text-foreground'
-                          )}
-                        />
+                      />
 
-                        {!isCollapsed && (
-                          <div className="flex-1 flex items-center justify-between min-w-0">
-                            <span className="truncate">{item.name}</span>
-                            {item.badge && (
-                              <span
-                                className={cn(
-                                  'px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider',
-                                  isActive
-                                    ? 'bg-white/20 text-white'
-                                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                )}
-                              >
-                                {item.badge}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </Link>
-
-                      {/* Tooltip flotante cuando el sidebar está colapsado */}
-                      {isCollapsed && (
-                        <div className="hidden group-hover/item:flex fixed left-20 ml-2 px-3 py-1.5 rounded-xl bg-popover text-popover-foreground border border-border shadow-xl text-xs font-bold items-center gap-2 z-50 pointer-events-none whitespace-nowrap animate-in fade-in-50 zoom-in-95">
-                          <span>{item.name}</span>
+                      {!isCollapsed && (
+                        <span className="flex-1 flex items-center justify-between min-w-0 gap-1.5">
+                          <span className="truncate">{item.name}</span>
                           {item.badge && (
-                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                            <span
+                              className={cn(
+                                'px-1.5 py-0.5 rounded-[var(--adm-radius-full)] text-[11px] font-semibold leading-none',
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-[var(--adm-warning-bg)] text-[var(--adm-warning-ink)] border border-[var(--adm-warning-border)]'
+                              )}
+                            >
                               {item.badge}
                             </span>
                           )}
-                        </div>
+                        </span>
                       )}
-                    </div>
+                    </Link>
+                  );
+
+                  return (
+                    <li key={item.href}>
+                      {isCollapsed ? (
+                        <AdminTooltip content={item.name} side="right">
+                          {linkEl}
+                        </AdminTooltip>
+                      ) : (
+                        linkEl
+                      )}
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             </div>
           ))}
-        </div>
+        </nav>
 
-        {/* Footer del Sidebar (Usuario, Tema y Cerrar Sesión) */}
-        <div className="p-3 border-t border-border bg-card/60 space-y-2">
+        {/* Footer del Sidebar (Perfil y Cerrar Sesión — sin duplicar toggle de tema) */}
+        <div className="p-2.5 border-t border-[var(--adm-border)] space-y-2 shrink-0">
           {currentUser && (
             <div
               className={cn(
-                'flex items-center gap-3 p-2 rounded-xl bg-muted/40 border border-border/80 transition-all',
-                isCollapsed ? 'justify-center p-1.5' : ''
+                'flex items-center gap-2.5 p-2 rounded-[var(--adm-radius-md)] bg-[var(--adm-surface)] border border-[var(--adm-border)]',
+                isCollapsed && 'justify-center p-1.5'
               )}
             >
               <div
-                className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-black text-xs shrink-0 border border-primary/20"
+                className="size-8 rounded-[var(--adm-radius-sm)] bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] border border-[var(--adm-brand-tint-border)] flex items-center justify-center font-bold text-[12px] shrink-0"
                 title={`${currentUser.name} (${currentUser.roleName})`}
               >
                 {userInitials}
@@ -488,64 +504,34 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
 
               {!isCollapsed && (
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-foreground truncate">
+                  <div className="text-[13px] font-semibold text-[var(--adm-ink)] truncate leading-tight">
                     {currentUser.name}
                   </div>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/20">
-                      {currentUser.roleName}
-                    </span>
+                  <div className="adm-aux-text font-medium truncate mt-0.5">
+                    {currentUser.roleName}
                   </div>
                 </div>
               )}
             </div>
           )}
 
-          {/* Acciones de Footer: Selector de Modo y Salir */}
-          <div
-            className={cn(
-              'flex items-center gap-1',
-              isCollapsed ? 'flex-col' : 'justify-between'
-            )}
-          >
-            {/* Toggle Tema */}
-            <button
-              type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className={cn(
-                'flex items-center gap-2 p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs font-semibold',
-                isCollapsed ? 'w-full justify-center' : 'flex-1'
-              )}
-              title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-            >
-              {theme === 'dark' ? (
-                <>
-                  <Sun className="w-4 h-4 text-amber-400 shrink-0" />
-                  {!isCollapsed && <span>Modo Claro</span>}
-                </>
-              ) : (
-                <>
-                  <Moon className="w-4 h-4 text-slate-700 shrink-0" />
-                  {!isCollapsed && <span>Modo Oscuro</span>}
-                </>
-              )}
-            </button>
-
-            {/* Botón Salir */}
-            <form action="/admin/logout" method="POST" className={isCollapsed ? 'w-full' : ''}>
+          <form action="/admin/logout" method="POST">
+            <AdminTooltip content="Cerrar sesión" side="right" disabled={!isCollapsed}>
               <button
                 type="submit"
+                aria-label="Cerrar sesión"
                 className={cn(
-                  'flex items-center gap-2 p-2 rounded-xl text-destructive hover:bg-destructive/10 transition-colors cursor-pointer text-xs font-semibold',
-                  isCollapsed ? 'w-full justify-center' : ''
+                  'adm-focus-ring w-full flex items-center gap-2 px-2.5 py-2 rounded-[var(--adm-radius-sm)]',
+                  'text-[13px] font-medium text-[var(--adm-danger-ink)] hover:bg-[var(--adm-danger-bg)]',
+                  'transition-colors duration-150 cursor-pointer',
+                  isCollapsed && 'justify-center px-0'
                 )}
-                title="Cerrar sesión"
               >
-                <LogOut className="w-4 h-4 shrink-0" />
-                {!isCollapsed && <span>Salir</span>}
+                <LogOut className="size-4 shrink-0" aria-hidden="true" />
+                {!isCollapsed && <span>Cerrar sesión</span>}
               </button>
-            </form>
-          </div>
+            </AdminTooltip>
+          </form>
         </div>
       </aside>
 
@@ -553,26 +539,41 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
       {/* 2. DRAWER MÓVIL (PANTALLAS < LG) */}
       {/* ========================================================================= */}
       {isMobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          {/* Fondo oscuro con desenfoque */}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menú de navegación administrativa"
+          className="lg:hidden fixed inset-0 z-50 flex"
+        >
+          {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+            className="adm-animate-fade fixed inset-0 bg-[var(--adm-backdrop)] backdrop-blur-[2px]"
             onClick={() => setIsMobileOpen(false)}
           />
 
           {/* Panel lateral móvil */}
-          <div className="relative w-72 max-w-[85vw] bg-card border-r border-border h-full flex flex-col z-10 shadow-2xl animate-in slide-in-from-left duration-200">
+          <div className="relative w-72 max-w-[85vw] bg-[var(--adm-surface)] border-r border-[var(--adm-border)] h-full flex flex-col z-10 shadow-[var(--adm-shadow-md)]">
             {/* Header móvil */}
-            <div className="h-16 flex items-center justify-between px-4 border-b border-border">
-              <Link href="/admin" onClick={() => setIsMobileOpen(false)} className="flex items-center gap-3">
-                <div className="relative h-8 w-10 shrink-0">
-                  <Image src="/logo-nys.png" alt="NyS Admin" fill unoptimized className="object-contain" />
+            <div className="h-14 flex items-center justify-between px-4 border-b border-[var(--adm-border)] shrink-0">
+              <Link
+                href="/admin"
+                onClick={() => setIsMobileOpen(false)}
+                className="flex items-center gap-2.5"
+              >
+                <div className="relative h-7 w-9 shrink-0">
+                  <Image
+                    src="/logo-nys.png"
+                    alt="NyS Admin"
+                    fill
+                    unoptimized
+                    className="object-contain"
+                  />
                 </div>
                 <div className="flex flex-col">
-                  <span className="font-black text-sm text-foreground">
-                    NyS <span className="text-primary">Admin</span>
+                  <span className="font-bold text-[14px] text-[var(--adm-ink)] leading-tight">
+                    NyS <span className="text-[var(--adm-brand-text)]">Admin</span>
                   </span>
-                  <span className="text-[10px] text-muted-foreground font-semibold">
+                  <span className="adm-aux-text font-medium">
                     {currentUser?.roleName || 'Portal'}
                   </span>
                 </div>
@@ -580,79 +581,94 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
               <button
                 type="button"
                 onClick={() => setIsMobileOpen(false)}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
+                aria-label="Cerrar menú"
+                className="adm-focus-ring inline-flex size-8 items-center justify-center rounded-[var(--adm-radius-sm)] text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)] cursor-pointer transition-colors"
               >
-                <X className="w-5 h-5" />
+                <X className="size-5" aria-hidden="true" />
               </button>
             </div>
 
             {/* Lista de navegación móvil */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-6">
+            <nav
+              aria-label="Navegación administrativa móvil"
+              className="adm-scrollbar flex-1 overflow-y-auto p-3.5 space-y-5"
+            >
               {visibleGroups.map((group) => (
                 <div key={group.id} className="space-y-1">
-                  <div className="px-3 pb-1 text-[10px] font-black uppercase tracking-wider text-muted-foreground/70">
+                  <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--adm-ink-muted)]">
                     {group.name}
                   </div>
-                  <div className="space-y-1">
+                  <ul className="space-y-0.5">
                     {group.items.map((item) => {
                       const isActive =
-                        item.href === '/admin' ? pathname === '/admin' : pathname.startsWith(item.href);
+                        item.href === '/admin'
+                          ? pathname === '/admin'
+                          : pathname.startsWith(item.href);
                       const ItemIcon = item.icon;
                       return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          onClick={() => setIsMobileOpen(false)}
-                          className={cn(
-                            'flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all',
-                            isActive
-                              ? 'bg-primary text-primary-foreground font-bold shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
-                          )}
-                        >
-                          <ItemIcon className="w-4 h-4 shrink-0" />
-                          <span className="flex-1 truncate">{item.name}</span>
-                          {item.badge && (
-                            <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                              {item.badge}
-                            </span>
-                          )}
-                        </Link>
+                        <li key={item.href}>
+                          <Link
+                            href={item.href}
+                            aria-current={isActive ? 'page' : undefined}
+                            onClick={() => setIsMobileOpen(false)}
+                            className={cn(
+                              'adm-focus-ring flex items-center gap-2.5 px-3 py-2.5 rounded-[var(--adm-radius-sm)] text-[13px] transition-colors',
+                              isActive
+                                ? 'bg-[var(--adm-brand)] text-[var(--adm-brand-foreground)] font-semibold'
+                                : 'text-[var(--adm-ink-secondary)] font-medium hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)]'
+                            )}
+                          >
+                            <ItemIcon className="size-4 shrink-0" />
+                            <span className="flex-1 truncate">{item.name}</span>
+                            {item.badge && (
+                              <span className="px-1.5 py-0.5 rounded-[var(--adm-radius-full)] text-[11px] font-semibold bg-[var(--adm-warning-bg)] text-[var(--adm-warning-ink)]">
+                                {item.badge}
+                              </span>
+                            )}
+                          </Link>
+                        </li>
                       );
                     })}
-                  </div>
+                  </ul>
                 </div>
               ))}
-            </div>
+            </nav>
 
             {/* Footer móvil */}
-            <div className="p-4 border-t border-border bg-card/60 space-y-3">
+            <div className="p-3.5 border-t border-[var(--adm-border)] bg-[var(--adm-surface-subtle)] space-y-3 shrink-0">
               {currentUser && (
-                <div className="flex items-center gap-3 p-2 rounded-xl bg-muted/40 border border-border">
-                  <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-black text-xs">
+                <div className="flex items-center gap-2.5 p-2 rounded-[var(--adm-radius-md)] bg-[var(--adm-surface)] border border-[var(--adm-border)]">
+                  <div className="size-8 rounded-[var(--adm-radius-sm)] bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] flex items-center justify-center font-bold text-[12px] shrink-0">
                     {userInitials}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-foreground truncate">{currentUser.name}</div>
-                    <div className="text-[10px] text-muted-foreground truncate">{currentUser.email}</div>
+                    <div className="text-[13px] font-semibold text-[var(--adm-ink)] truncate">
+                      {currentUser.name}
+                    </div>
+                    <div className="adm-aux-text truncate">{currentUser.email}</div>
                   </div>
                 </div>
               )}
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                  className="flex-1 flex items-center justify-center gap-2 p-2 rounded-xl text-xs font-semibold border border-border bg-muted/40 hover:bg-muted"
+                  onClick={toggleAdminTheme}
+                  aria-label={isDark ? 'Cambiar panel a modo claro' : 'Cambiar panel a modo oscuro'}
+                  className="adm-focus-ring flex-1 flex items-center justify-center gap-2 h-9 px-3 rounded-[var(--adm-radius-md)] text-[13px] font-medium border border-[var(--adm-border-control)] bg-[var(--adm-surface)] text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)] cursor-pointer transition-colors"
                 >
-                  {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
-                  <span>{theme === 'dark' ? 'Claro' : 'Oscuro'}</span>
+                  {isDark ? (
+                    <Sun className="size-4 text-[var(--adm-warning-ink)]" aria-hidden="true" />
+                  ) : (
+                    <Moon className="size-4 text-[var(--adm-ink-secondary)]" aria-hidden="true" />
+                  )}
+                  <span>{isDark ? 'Claro' : 'Oscuro'}</span>
                 </button>
                 <form action="/admin/logout" method="POST" className="flex-1">
                   <button
                     type="submit"
-                    className="w-full flex items-center justify-center gap-2 p-2 rounded-xl text-xs font-semibold text-destructive hover:bg-destructive/10 border border-destructive/20"
+                    className="adm-focus-ring w-full flex items-center justify-center gap-2 h-9 px-3 rounded-[var(--adm-radius-md)] text-[13px] font-medium text-[var(--adm-danger-ink)] bg-[var(--adm-danger-bg)] border border-[var(--adm-danger-border)] cursor-pointer transition-colors"
                   >
-                    <LogOut className="w-4 h-4" />
+                    <LogOut className="size-4" aria-hidden="true" />
                     <span>Salir</span>
                   </button>
                 </form>
@@ -667,96 +683,94 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
       {/* ========================================================================= */}
       <div
         className={cn(
-          'flex-1 flex flex-col min-w-0 transition-all duration-300 ease-in-out print:pl-0 print:block',
-          isCollapsed ? 'lg:pl-20' : 'lg:pl-64'
+          'flex-1 flex flex-col min-w-0 transition-[padding-left] duration-200 ease-out print:pl-0 print:block',
+          isCollapsed ? 'lg:pl-[68px]' : 'lg:pl-60'
         )}
       >
-        {/* TOPBAR MINIMALISTA & ELEGANTE */}
-        <header className="sticky top-0 z-30 h-16 bg-card/85 backdrop-blur-md border-b border-border px-4 sm:px-6 flex items-center justify-between transition-colors shadow-2xs print:hidden">
-          {/* Lado izquierdo: Botón móvil + Breadcrumb / Identificador de página */}
-          <div className="flex items-center gap-3">
-            {/* Botón hamburguesa móvil */}
+        {/* TOPBAR COMPACTA (56px) */}
+        <header className="sticky top-0 z-30 h-14 bg-[var(--adm-surface)]/95 backdrop-blur-sm border-b border-[var(--adm-border)] px-4 sm:px-6 flex items-center justify-between gap-3 print:hidden">
+          {/* Lado izquierdo: Botón móvil / Toggle sidebar + Breadcrumb */}
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setIsMobileOpen(true)}
-              className="lg:hidden p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-foreground cursor-pointer"
-              title="Abrir menú"
+              aria-label="Abrir menú de navegación"
+              className="adm-focus-ring lg:hidden inline-flex size-9 items-center justify-center rounded-[var(--adm-radius-md)] border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-[var(--adm-ink)] cursor-pointer transition-colors"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="size-5" aria-hidden="true" />
             </button>
 
-            {/* Toggle desktop visible en topbar para máxima comodidad */}
-            <button
-              type="button"
-              onClick={toggleCollapse}
-              className="hidden lg:flex p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer border border-transparent hover:border-border"
-              title={isCollapsed ? 'Expandir menú lateral' : 'Contraer menú lateral'}
+            <AdminTooltip
+              content={isCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
+              side="bottom"
             >
-              {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-            </button>
+              <button
+                type="button"
+                onClick={toggleCollapse}
+                aria-label={isCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
+                aria-expanded={!isCollapsed}
+                className="adm-focus-ring hidden lg:inline-flex size-8 items-center justify-center rounded-[var(--adm-radius-sm)] text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)] hover:bg-[var(--adm-surface-hover)] transition-colors cursor-pointer"
+              >
+                {isCollapsed ? (
+                  <PanelLeftOpen className="size-4" aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose className="size-4" aria-hidden="true" />
+                )}
+              </button>
+            </AdminTooltip>
 
-            {/* Breadcrumb contextual */}
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-muted-foreground hidden sm:inline">
+            <nav aria-label="Ubicación actual" className="flex items-center gap-2 text-[13px] min-w-0">
+              <span className="text-[var(--adm-ink-secondary)] hidden sm:inline truncate">
                 {currentItem?.groupName || 'Administración'}
               </span>
-              <span className="text-muted-foreground/40 hidden sm:inline">/</span>
-              <span className="font-extrabold text-foreground truncate max-w-[200px] sm:max-w-none">
+              <span
+                className="text-[var(--adm-border-control)] hidden sm:inline"
+                aria-hidden="true"
+              >
+                /
+              </span>
+              <span className="font-semibold text-[var(--adm-ink)] truncate">
                 {currentItem?.name || 'Panel de Control'}
               </span>
               {currentItem?.badge && (
-                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                <span className="px-2 py-0.5 rounded-[var(--adm-radius-full)] text-[12px] font-semibold bg-[var(--adm-warning-bg)] text-[var(--adm-warning-ink)] border border-[var(--adm-warning-border)]">
                   {currentItem.badge}
                 </span>
               )}
-            </div>
+            </nav>
           </div>
 
-          {/* Lado derecho: Ver Sitio Web + Toggle Modo + Perfil Rápido */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Enlace al sitio público */}
+          {/* Lado derecho: Ver Sitio Web + Toggle Tema Aislado */}
+          <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-semibold text-foreground transition-all shadow-2xs"
+              className="adm-focus-ring inline-flex items-center gap-1.5 h-8 px-3 rounded-[var(--adm-radius-sm)] border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-[12px] font-semibold text-[var(--adm-ink)] transition-colors"
               title="Abrir sitio web público en nueva pestaña"
             >
-              <Globe className="w-3.5 h-3.5 text-primary" />
+              <Globe className="size-3.5 text-[var(--adm-brand-text)]" aria-hidden="true" />
               <span className="hidden sm:inline">Ver Sitio</span>
-              <ExternalLink className="w-3 h-3 text-muted-foreground" />
+              <ExternalLink className="size-3 text-[var(--adm-ink-muted)]" aria-hidden="true" />
             </Link>
 
-            {/* Toggle de Tema rápido */}
-            <button
-              type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="p-2 rounded-xl border border-border bg-muted/40 hover:bg-muted text-foreground transition-colors cursor-pointer"
-              title={theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            <AdminTooltip
+              content={isDark ? 'Cambiar panel a modo claro' : 'Cambiar panel a modo oscuro'}
+              side="bottom"
             >
-              {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
-              ) : (
-                <Moon className="w-4 h-4 text-slate-700" />
-              )}
-            </button>
-
-            {/* Pill del usuario en Desktop */}
-            {currentUser && (
-              <div className="hidden md:flex items-center gap-2 pl-2 border-l border-border">
-                <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-black text-xs shrink-0">
-                  {userInitials}
-                </div>
-                <div className="flex flex-col text-left">
-                  <span className="text-xs font-bold text-foreground leading-tight truncate max-w-[120px]">
-                    {currentUser.name}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground truncate max-w-[120px]">
-                    {currentUser.roleName}
-                  </span>
-                </div>
-              </div>
-            )}
+              <button
+                type="button"
+                onClick={toggleAdminTheme}
+                aria-label={isDark ? 'Cambiar panel a modo claro' : 'Cambiar panel a modo oscuro'}
+                className="adm-focus-ring inline-flex size-8 items-center justify-center rounded-[var(--adm-radius-sm)] border border-[var(--adm-border)] bg-[var(--adm-surface)] hover:bg-[var(--adm-surface-hover)] text-[var(--adm-ink-secondary)] hover:text-[var(--adm-ink)] transition-colors cursor-pointer"
+              >
+                {isDark ? (
+                  <Sun className="size-4 text-[var(--adm-warning-ink)]" aria-hidden="true" />
+                ) : (
+                  <Moon className="size-4 text-[var(--adm-ink-secondary)]" aria-hidden="true" />
+                )}
+              </button>
+            </AdminTooltip>
           </div>
         </header>
 
