@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T16:45:00-03:00",
+  "title": "Design System: NyS Residencial — Panel Administrativo (/admin) [Estado Actual]",
+  "extensions": {
+    "colorMeta": {
+      "nys-magenta": {
+        "role": "primary",
+        "displayName": "Magenta NyS",
+        "canonical": "#CE1156",
+        "tonalRamp": ["#3D0519", "#5E0827", "#850B37", "#AB0E47", "#CE1156", "#E54B82", "#F497B8", "#FDE8F0"]
+      },
+      "nys-cyan": {
+        "role": "secondary",
+        "displayName": "Cian NyS",
+        "canonical": "#26C6DA",
+        "tonalRamp": ["#093338", "#0F5159", "#15737F", "#1C99A8", "#26C6DA", "#5FD9E8", "#A7ECF4", "#E6FAFC"]
+      },
+      "canvas-light": {
+        "role": "neutral",
+        "displayName": "Canvas Claro",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#0F172A", "#1E293B", "#334155", "#64748B", "#94A3B8", "#CBD5E1", "#F1F5F9", "#FFFFFF"]
+      },
+      "canvas-dark": {
+        "role": "neutral",
+        "displayName": "Canvas Oscuro",
+        "canonical": "#0F172A",
+        "tonalRamp": ["#020617", "#0F172A", "#1E293B", "#334155", "#475569", "#64748B", "#94A3B8", "#F8FAFC"]
+      },
+      "surface-card-dark": {
+        "role": "neutral",
+        "displayName": "Tarjeta Oscura",
+        "canonical": "#1E293B",
+        "tonalRamp": ["#020617", "#0F172A", "#1E293B", "#334155", "#475569", "#64748B", "#94A3B8", "#F8FAFC"]
+      },
+      "status-destructive": {
+        "role": "destructive",
+        "displayName": "Rojo Destructivo",
+        "canonical": "#EF4444",
+        "tonalRamp": ["#450A0A", "#7F1D1D", "#991B1B", "#DC2626", "#EF4444", "#F87171", "#FCA5A5", "#FEF2F2"]
+      },
+      "status-success": {
+        "role": "semantic",
+        "displayName": "Verde Esmeralda (Estado Actual)",
+        "canonical": "#10B981",
+        "tonalRamp": ["#022C22", "#064E3B", "#047857", "#059669", "#10B981", "#34D399", "#6EE7B7", "#ECFDF5"]
+      },
+      "status-warning": {
+        "role": "semantic",
+        "displayName": "Ámbar Operativo (Estado Actual)",
+        "canonical": "#F59E0B",
+        "tonalRamp": ["#451A03", "#78350F", "#B45309", "#D97706", "#F59E0B", "#FBBF24", "#FDE68A", "#FFFBEB"]
+      }
+    },
+    "typographyMeta": {
+      "page-title": { "displayName": "Page Title", "purpose": "Encabezados principales de módulo (/admin, Arriendos, Dashboard)." },
+      "section-heading": { "displayName": "Section Heading", "purpose": "Títulos de sección en PropertyForm y cifras KPI." },
+      "card-title": { "displayName": "Card Title", "purpose": "Títulos de tarjetas de propiedad y modales." },
+      "body-default": { "displayName": "Body Default", "purpose": "Descripciones, formularios clásicos y ui/button." },
+      "table-body": { "displayName": "Table & Control Body", "purpose": "Tamaño dominante en tablas, filtros, sidebar y botones ad-hoc." },
+      "table-header": { "displayName": "Table Header", "purpose": "Encabezados de tabla y labels compactos de filtros." },
+      "micro-label": { "displayName": "Micro Label", "purpose": "Badges de estado, grupos del sidebar y subtítulos KPI." },
+      "mono-identifier": { "displayName": "Mono Identifier", "purpose": "RUTs, códigos de empresa y ROL de propiedad." }
+    },
+    "shadows": [
+      { "name": "shadow-2xs", "value": "0 1px 0 rgb(0 0 0 / 0.05)", "purpose": "Topbar, botones secundarios, pills de estado (97 usos)." },
+      { "name": "shadow-xs", "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)", "purpose": "Sidebar, tarjetas de dashboard, tabs activos (75 usos)." },
+      { "name": "shadow-sm", "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)", "purpose": "Tarjetas de propiedades, barra de filtros, formularios (43 usos)." },
+      { "name": "shadow-xl", "value": "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)", "purpose": "Menús desplegables y tooltips flotantes (24 usos)." },
+      { "name": "shadow-2xl", "value": "0 25px 50px -12px rgb(0 0 0 / 0.25)", "purpose": "Overlays modales, drawer móvil y login (38 usos)." }
+    ],
+    "motion": [
+      { "name": "sidebar-collapse", "value": "300ms ease-in-out", "purpose": "Transición de ancho del sidebar desktop (256px <-> 80px)." },
+      { "name": "modal-enter", "value": "200ms ease-out", "purpose": "Entrada fade-in y zoom-in-95 en overlays modales." },
+      { "name": "control-transition", "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Transiciones de hover y color en botones, filas y filtros." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary CTA Button (Admin Operativo)",
+      "kind": "button",
+      "refersTo": "button-primary-admin",
+      "description": "Botón de acción principal usado en Arriendos y Vouchers (ad-hoc, esquina comprimida por --radius: 0.1rem).",
+      "html": "<button type=\"button\" class=\"ds-btn-primary-admin\"><span>+ Crear propiedad</span></button>",
+      "css": ".ds-btn-primary-admin { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 2.24px; background: #CE1156; color: #FFFFFF; font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 700; border: 1px solid transparent; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1); cursor: pointer; transition: background 150ms ease; } .ds-btn-primary-admin:hover { background: rgba(206, 17, 86, 0.9); } .ds-btn-primary-admin:focus-visible { outline: 2px solid #CE1156; outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Pill Button (Propiedades /admin)",
+      "kind": "button",
+      "refersTo": "button-primary-pill",
+      "description": "Botón primario basado en ui/button sobrescrito con rounded-full en el tablero de Propiedades.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary-pill\"><span>+ Nueva Propiedad</span></button>",
+      "css": ".ds-btn-primary-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 24px; border-radius: 9999px; background: #CE1156; color: #FFFFFF; font-family: Inter, system-ui, sans-serif; font-size: 14px; font-weight: 700; border: none; box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); cursor: pointer; transition: background 150ms ease; } .ds-btn-primary-pill:hover { background: rgba(206, 17, 86, 0.9); } .ds-btn-primary-pill:focus-visible { outline: 3px solid rgba(206, 17, 86, 0.5); outline-offset: 1px; }"
+    },
+    {
+      "name": "Secondary Admin Button",
+      "kind": "button",
+      "refersTo": "button-secondary-admin",
+      "description": "Botón secundario en cabeceras de tablas operativas (Acciones, Descargar, Etiquetas).",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary-admin\"><span>Descargar</span></button>",
+      "css": ".ds-btn-secondary-admin { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 2.24px; background: #FFFFFF; color: #1E293B; border: 1px solid #E2E8F0; font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 700; cursor: pointer; transition: background 150ms ease; } .ds-btn-secondary-admin:hover { background: #F1F5F9; } .ds-btn-secondary-admin:focus-visible { outline: 2px solid #CE1156; outline-offset: 2px; }"
+    },
+    {
+      "name": "Sidebar Navigation Item",
+      "kind": "nav",
+      "refersTo": "sidebar-item-active",
+      "description": "Enlace de navegación en AdminSidebarClient en estados activo e inactivo.",
+      "html": "<div class=\"ds-nav-stack\"><a href=\"#\" class=\"ds-nav-item ds-nav-active\">Propiedades y Arriendos</a><a href=\"#\" class=\"ds-nav-item\">Vouchers y Recibos</a></div>",
+      "css": ".ds-nav-stack { display: flex; flex-direction: column; gap: 4px; width: 224px; font-family: Inter, system-ui, sans-serif; } .ds-nav-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 2.24px; font-size: 12px; font-weight: 600; color: #64748B; text-decoration: none; transition: background 150ms ease, color 150ms ease; } .ds-nav-item:hover { background: rgba(241, 245, 249, 0.7); color: #1E293B; } .ds-nav-active { background: #CE1156; color: #FFFFFF; font-weight: 700; box-shadow: 0 1px 2px rgba(206, 17, 86, 0.25); } .ds-nav-active:hover { background: #CE1156; color: #FFFFFF; }"
+    },
+    {
+      "name": "Admin Search Input",
+      "kind": "input",
+      "refersTo": "input-admin-text",
+      "description": "Buscador full-width ad-hoc utilizado en Arriendos.",
+      "html": "<input type=\"text\" class=\"ds-input-admin\" placeholder=\"Buscar\" />",
+      "css": ".ds-input-admin { width: 100%; padding: 10px 16px; border-radius: 2.24px; border: 1px solid #E2E8F0; background: #FFFFFF; color: #1E293B; font-family: Inter, system-ui, sans-serif; font-size: 12px; transition: border-color 150ms ease, box-shadow 150ms ease; } .ds-input-admin::placeholder { color: #64748B; } .ds-input-admin:focus-visible { outline: none; border-color: #CE1156; box-shadow: 0 0 0 2px rgba(206, 17, 86, 0.2); }"
+    },
+    {
+      "name": "Status Pill Badge",
+      "kind": "chip",
+      "refersTo": "badge-status-pill",
+      "description": "Píldoras de estado en tablas de Arriendos (AL DÍA / PAGO EXPIRADO / VACANTE).",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-badge ds-badge-ok\">AL DÍA</span><span class=\"ds-badge ds-badge-err\">PAGO EXPIRADO</span><span class=\"ds-badge ds-badge-vacant\">VACANTE</span></div>",
+      "css": ".ds-badge-row { display: flex; gap: 8px; flex-wrap: wrap; font-family: Inter, system-ui, sans-serif; } .ds-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 9999px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid transparent; } .ds-badge-ok { background: #ECFDF5; color: #047857; border-color: #A7F3D0; } .ds-badge-err { background: #FFF1F2; color: #BE123C; border-color: #FECDD3; } .ds-badge-vacant { background: #F1F5F9; color: #475569; border-color: #E2E8F0; }"
+    },
+    {
+      "name": "Admin Data Card",
+      "kind": "card",
+      "refersTo": "card-admin",
+      "description": "Contenedor estándar de bloques, tablas y tarjetas de resumen en /admin.",
+      "html": "<div class=\"ds-card-admin\"><div class=\"ds-card-kicker\">RESUMEN GENERAL</div><div class=\"ds-card-value\">142 propiedades</div></div>",
+      "css": ".ds-card-admin { background: #FFFFFF; color: #1E293B; border: 1px solid #E2E8F0; border-radius: 2.88px; padding: 16px 20px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); font-family: Inter, system-ui, sans-serif; } .ds-card-kicker { font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.05em; color: #64748B; } .ds-card-value { margin-top: 4px; font-size: 20px; font-weight: 900; color: #1E293B; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La Consola Operativa Corporativa (Estado Actual)",
+    "overview": "El panel administrativo actual de NyS Residencial opera como una consola web de escritorio de alta densidad sobre Tailwind CSS v4, variables semánticas heredadas de shadcn (base-nova / @base-ui/react) y la identidad cromática corporativa basada en Magenta NyS (#CE1156) sobre neutros Slate. Su interfaz busca centralizar 17 rutas operativas (corretaje, arriendos, contratos, reajustes, vouchers, propietarios, órdenes de trabajo y contabilidad) dentro de un shell unificado con barra lateral colapsable y barra superior fija.\n\nSin embargo, el escaneo completo de los 67 archivos .tsx administrativos (src/app/admin/ y src/components/admin/) revela un sistema visual híbrido y fragmentado: convive una capa temprana basada en primitivos @/components/ui/* (visible en /admin Propiedades y PropertyForm, con bordes redondeados tipo píldora y tarjetas amplias) con una capa operativa más densa y reciente (Arriendos, Vouchers, Reajustes, Dashboard Contable, Órdenes de Trabajo) construida casi por completo con elementos HTML nativos (<button>, <input>, <select>, <table>, <div> modales) y utilidades Tailwind ad-hoc. Además, todos los tokens CSS base se comparten hoy con el sitio público y la Oficina Virtual a través de un único src/app/globals.css, sin aislamiento de estilos para /admin.",
+    "keyCharacteristics": [
+      "Alta densidad tabular: el tamaño dominante en el panel es 12px (text-xs, 805 ocurrencias) acompañado de micro-etiquetas de 10px–11px (519 ocurrencias combinadas).",
+      "Acento corporativo único dominante: #CE1156 (primary, 837 ocurrencias) concentra la marca, estados activos de navegación, CTAs primarios y resaltados financieros, mientras --secondary (#26C6DA) prácticamente no se usa (3 ocurrencias).",
+      "Baja adopción de primitivos centralizados: solo 29 imports de @/components/ui/* en 67 archivos administrativos; Table, Card, Select y Textarea de ui/ tienen 0 usos directos dentro de src/app/admin y src/components/admin.",
+      "Geometría comprimida por --radius: 0.1rem: el token raíz de radio en globals.css hace que rounded-lg..rounded-3xl rendericen esquinas casi rectas (1.6px–3.5px), en contraste con rounded-full (9999px) aplicado en 202 lugares.",
+      "Accesibilidad y modo oscuro incompletos: 0 usos de role=\"dialog\", aria-modal o aria-label en 67 archivos admin; 25 diálogos nativos alert/confirm; brechas de contraste WCAG 2.2 AA en modo oscuro y en textos secundarios/destructivos."
+    ],
+    "rules": [
+      {
+        "name": "The Shared Global Root Rule",
+        "body": "Actualmente :root y .dark en src/app/globals.css gobiernan indistintamente el sitio público, la Oficina Virtual y /admin; cualquier edición a un token raíz impacta de inmediato las superficies excluidas.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ad-Hoc Semantic Split Rule",
+        "body": "Mientras primary y destructive dependen de tokens CSS, los estados operativos críticos (pagado, pendiente, mora, auditoría) están dispersos en 8 familias de color Tailwind sin contrato semántico único.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do preservar el color corporativo Magenta NyS (#CE1156) y los logotipos oficiales (public/logo-nys.png, public/logo.png, public/logo-white.png) como anclas de identidad del panel administrativo.",
+      "Do mantener intactas las reglas @media print para #voucher-printable-card y todos los formatos de vouchers, recibos, liquidaciones y PDFs generados.",
+      "Do considerar las brechas documentadas de globals.css, contraste en modo oscuro y falta de aislamiento antes de diseñar cualquier token futuro para /admin.",
+      "Do tratar PRODUCT.md como restricción superior: toda evolución futura deberá aislar estilos, tokens y componentes bajo el ámbito exclusivo de /admin sin tocar el sitio público ni /oficina-virtual."
+    ],
+    "donts": [
+      "Don't modificar variables en :root, .dark o @theme inline dentro de src/app/globals.css para ajustar /admin, ya que afectan directamente el sitio público y la Oficina Virtual.",
+      "Don't editar los primitivos compartidos src/components/ui/button.tsx, input.tsx, label.tsx, badge.tsx o textarea.tsx ni ThemeProvider.tsx de forma global cuando se intervenga /admin.",
+      "Don't asumir que rounded-xl/rounded-2xl/rounded-3xl hoy producen radios de 12px–24px mientras siga vigente --radius: 0.1rem en globals.css.",
+      "Don't usar #CE1156 (text-primary) directamente como texto pequeño sobre superficies oscuras #1E293B (2.67:1) o #0F172A (3.26:1)."
+    ]
+  }
+}
