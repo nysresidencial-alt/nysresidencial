@@ -209,8 +209,8 @@ export default async function PropertyPage({ params }: { params: Promise<{ id: s
                 </Badge>
               )}
             </div>
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight leading-tight mb-2">
-              {property.title}
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight leading-tight mb-2 uppercase">
+              {property.title.toLocaleUpperCase('es-CL')}
             </h1>
             <div className="flex items-start sm:items-center text-muted-foreground text-sm sm:text-base md:text-lg">
               <MapPin className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2 mt-0.5 sm:mt-0 shrink-0 text-primary" />

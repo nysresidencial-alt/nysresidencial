@@ -117,8 +117,8 @@ export function PropertyCard({ property }: { property: Property }) {
 
           {/* Título + Ubicación */}
           <div className="min-w-0">
-            <h3 className="text-foreground text-[13px] sm:text-sm font-bold leading-snug line-clamp-2 group-hover:text-primary transition-colors">
-              {property.title || `${property.propertyType} en ${property.sector}`}
+            <h3 className="text-foreground text-[13px] sm:text-sm font-bold leading-snug line-clamp-2 group-hover:text-primary transition-colors uppercase">
+              {(property.title || `${property.propertyType} en ${property.sector}`).toLocaleUpperCase("es-CL")}
             </h3>
             <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
               <MapPin className="w-3 h-3 shrink-0 text-primary/70" />

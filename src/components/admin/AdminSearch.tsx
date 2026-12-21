@@ -3,7 +3,7 @@
 import { Input } from "@/components/ui/input";
 import { Search, Loader2 } from "lucide-react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { useTransition, useState, useRef } from "react";
+import { useTransition, useState, useRef, useEffect } from "react";
 
 export function AdminSearch() {
   const router = useRouter();
@@ -13,6 +13,14 @@ export function AdminSearch() {
   const [isPending, startTransition] = useTransition();
   const [query, setQuery] = useState(searchParams.get("q") || "");
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+    };
+  }, []);
 
   const handleSearch = (term: string) => {
     setQuery(term);
@@ -47,7 +55,7 @@ export function AdminSearch() {
         value={query}
         onChange={(e) => handleSearch(e.target.value)}
         placeholder="Buscar por nombre, ciudad o sector..."
-        className="pl-10 w-full bg-background border-border rounded-full shadow-sm transition-all focus-visible:ring-primary"
+        className="pl-10 w-full bg-background border-border rounded-full shadow-sm focus-visible:ring-primary"
       />
     </div>
   );

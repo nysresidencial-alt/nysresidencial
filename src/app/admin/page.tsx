@@ -225,8 +225,8 @@ export default async function AdminDashboard({
                       </span>
                     )}
                   </div>
-                  <h3 className="font-bold text-base leading-tight mb-2 line-clamp-2 text-foreground group-hover:text-primary transition-colors">
-                    {prop.title}
+                  <h3 className="font-bold text-base leading-tight mb-2 line-clamp-2 text-foreground group-hover:text-primary transition-colors uppercase">
+                    {prop.title.toLocaleUpperCase('es-CL')}
                   </h3>
                   <div className="mt-auto pt-4 flex items-baseline justify-between">
                     <p className="text-xl font-black text-foreground">
