@@ -30,6 +30,7 @@ import {
   PanelLeftOpen,
   Wrench,
   TrendingUp,
+  Scale,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAdminTheme } from '@/components/admin/AdminThemeProvider';
@@ -160,7 +161,8 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
       key === 'reajustes' ||
       key === 'propietarios' ||
       key === 'datos' ||
-      key === 'correos'
+      key === 'correos' ||
+      key === 'contabilidad'
     ) {
       const isContabilidad = currentUser.roleName?.toLowerCase().includes('contabilidad');
       return Boolean(isContabilidad || (currentUser.permissions?.[key]?.view ?? false));
@@ -230,6 +232,13 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
           href: '/admin/propietarios',
           icon: ShieldCheck,
           description: 'Gestión de Asignatarios, RUT y cartera',
+        },
+        {
+          key: 'contabilidad',
+          name: 'Conciliación Caja Chica',
+          href: '/admin/contabilidad/conciliacion',
+          icon: Scale,
+          description: 'Conciliación mensual Caja Chica (.xlsx) vs FORBI (.pdf)',
         },
       ],
     },
