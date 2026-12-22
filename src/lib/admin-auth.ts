@@ -157,6 +157,7 @@ export function getFirstAllowedRoute(session: {
     { key: 'dashboard', href: '/admin/dashboard' },
     { key: 'propiedades', href: '/admin' },
     { key: 'arriendos', href: '/admin/arriendos' },
+    { key: 'contratos', href: '/admin/contratos' },
     { key: 'vouchers', href: '/admin/vouchers' },
     { key: 'clientes', href: '/admin/clientes' },
     { key: 'solicitudes', href: '/admin/solicitudes' },

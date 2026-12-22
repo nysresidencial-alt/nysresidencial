@@ -14,11 +14,11 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export default async function ContratosAdminPage() {
-  const session = await requireAdminAuth('vouchers', 'view')
+  const session = await requireAdminAuth()
 
-  // Restricción: exclusivo rol Contabilidad o Superadmin
   const isContabilidad = session.roleName?.toLowerCase().includes('contabilidad')
-  if (!session.isSuperadmin && !isContabilidad) {
+  const canViewContratos = Boolean(session.permissions?.contratos?.view)
+  if (!session.isSuperadmin && !isContabilidad && !canViewContratos) {
     redirect('/admin')
   }
 

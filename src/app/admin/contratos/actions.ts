@@ -7,10 +7,11 @@ import { analyzeContractRenewal, toInputDate } from '@/lib/contract-renewals'
 import { normalizeAdditionalContacts } from '@/lib/contract-contacts'
 
 async function checkAuth(action: 'view' | 'create' | 'edit' | 'delete') {
-  const session = await requireAdminAuth('vouchers', action)
+  const session = await requireAdminAuth()
   const isContabilidad = session.roleName?.toLowerCase().includes('contabilidad')
-  if (!session.isSuperadmin && !isContabilidad) {
-    throw new Error('Acceso no autorizado: Módulo exclusivo para el rol de Contabilidad')
+  const hasContratosPerm = Boolean(session.permissions?.contratos?.[action] ?? session.permissions?.contratos?.view)
+  if (!session.isSuperadmin && !isContabilidad && !hasContratosPerm) {
+    throw new Error('Acceso no autorizado: No tienes permisos para Contratos y Renovaciones')
   }
   return session
 }
