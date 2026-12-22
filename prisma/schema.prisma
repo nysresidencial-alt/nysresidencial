@@ -132,6 +132,7 @@ model AdminUser {
   role              AdminRole  @relation(fields: [roleId], references: [id], onDelete: Restrict)
   isActive          Boolean    @default(true)
   customPermissions Json?      // Excepciones individuales (override permisos del rol)
+  themePreferences  Json?      // Preferencias visuales del usuario ({ bg, accent })
   lastLoginAt       DateTime?
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt

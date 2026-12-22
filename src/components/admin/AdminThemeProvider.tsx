@@ -4,11 +4,19 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react'
 import { cn } from '@/lib/utils'
+import {
+  AdminThemePreferences,
+  DEFAULT_ADMIN_THEME_PREFS,
+  getAdminThemeCssVars,
+  normalizeThemePreferences,
+} from '@/lib/admin-theme-presets'
 
 export type AdminTheme = 'light' | 'dark'
 export type AdminTableDensity = 'comfortable' | 'compact'
@@ -65,6 +73,8 @@ interface AdminThemeContextValue {
   portalContainerRef: React.RefObject<HTMLDivElement | null>
   tableDensity: AdminTableDensity
   setTableDensity: (next: AdminTableDensity) => void
+  themePrefs: AdminThemePreferences
+  setThemePrefs: (next: AdminThemePreferences) => void
 }
 
 const AdminThemeContext = createContext<AdminThemeContextValue | null>(null)
@@ -73,6 +83,7 @@ interface AdminThemeScopeProps {
   children: React.ReactNode
   className?: string
   defaultTheme?: AdminTheme
+  initialThemePrefs?: AdminThemePreferences
 }
 
 /**
@@ -87,8 +98,24 @@ export function AdminThemeScope({
   children,
   className,
   defaultTheme = 'light',
+  initialThemePrefs,
 }: AdminThemeScopeProps) {
   const portalContainerRef = useRef<HTMLDivElement | null>(null)
+  const [themePrefs, setThemePrefsState] = useState<AdminThemePreferences>(() =>
+    normalizeThemePreferences(initialThemePrefs)
+  )
+
+  useEffect(() => {
+    if (initialThemePrefs) {
+      setThemePrefsState(normalizeThemePreferences(initialThemePrefs))
+    } else {
+      setThemePrefsState({ ...DEFAULT_ADMIN_THEME_PREFS })
+    }
+  }, [initialThemePrefs])
+
+  const setThemePrefs = useCallback((next: AdminThemePreferences) => {
+    setThemePrefsState(normalizeThemePreferences(next))
+  }, [])
 
   const isMounted = useSyncExternalStore(
     emptySubscribe,
@@ -146,8 +173,15 @@ export function AdminThemeScope({
       portalContainerRef,
       tableDensity,
       setTableDensity,
+      themePrefs,
+      setThemePrefs,
     }),
-    [adminTheme, setAdminTheme, toggleAdminTheme, isMounted, tableDensity, setTableDensity]
+    [adminTheme, setAdminTheme, toggleAdminTheme, isMounted, tableDensity, setTableDensity, themePrefs, setThemePrefs]
+  )
+
+  const themeCssVars = useMemo(
+    () => getAdminThemeCssVars(themePrefs, adminTheme === 'dark'),
+    [themePrefs, adminTheme]
   )
 
   return (
@@ -155,6 +189,7 @@ export function AdminThemeScope({
       <div
         className={cn('admin-shell min-h-screen', className)}
         data-admin-theme={adminTheme}
+        style={themeCssVars}
         suppressHydrationWarning
       >
         {children}

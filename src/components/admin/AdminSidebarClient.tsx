@@ -31,10 +31,12 @@ import {
   Wrench,
   TrendingUp,
   Scale,
+  Palette,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAdminTheme } from '@/components/admin/AdminThemeProvider';
 import { AdminTooltip } from '@/components/admin/ui/AdminTooltip';
+import { ProfileThemePicker } from '@/components/admin/ProfileThemePicker';
 import { PermissionsMatrix } from '@/lib/permissions-config';
 
 interface AdminSidebarProps {
@@ -89,6 +91,7 @@ function readSidebarCollapsed(): boolean {
 export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps) {
   const pathname = usePathname();
   const { adminTheme, toggleAdminTheme, isMounted } = useAdminTheme();
+  const [isThemePickerOpen, setIsThemePickerOpen] = useState(false);
 
   // Estados: Colapso de sidebar desktop (persistido) y Drawer móvil (se cierra automáticamente al cambiar ruta)
   const isCollapsed = useSyncExternalStore(
@@ -506,32 +509,58 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
         </nav>
 
         {/* Footer del Sidebar (Perfil y Cerrar Sesión — sin duplicar toggle de tema) */}
-        <div className="p-2.5 border-t border-[var(--adm-border)] space-y-2 shrink-0">
+        <div className="relative p-2.5 border-t border-[var(--adm-border)] space-y-2 shrink-0">
           {currentUser && (
-            <div
-              className={cn(
-                'flex items-center gap-2.5 p-2 rounded-[var(--adm-radius-md)] bg-[var(--adm-surface)] border border-[var(--adm-border)]',
-                isCollapsed && 'justify-center p-1.5'
-              )}
-            >
-              <div
-                className="size-8 rounded-[var(--adm-radius-sm)] bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] border border-[var(--adm-brand-tint-border)] flex items-center justify-center font-bold text-[12px] shrink-0"
-                title={`${currentUser.name} (${currentUser.roleName})`}
+            <>
+              <ProfileThemePicker
+                open={isThemePickerOpen}
+                onClose={() => setIsThemePickerOpen(false)}
+                anchorClassName={cn(
+                  'absolute bottom-full mb-2',
+                  isCollapsed ? 'left-2' : 'left-2.5'
+                )}
+              />
+              <AdminTooltip
+                content="Personalizar colores del perfil"
+                side="right"
+                disabled={!isCollapsed}
               >
-                {userInitials}
-              </div>
+                <button
+                  type="button"
+                  onClick={() => setIsThemePickerOpen((prev) => !prev)}
+                  aria-expanded={isThemePickerOpen}
+                  aria-label="Personalizar colores del perfil"
+                  className={cn(
+                    'adm-focus-ring w-full flex items-center gap-2.5 p-2 rounded-[var(--adm-radius-md)] bg-[var(--adm-surface)] border border-[var(--adm-border)] hover:border-[var(--adm-border-control)] hover:bg-[var(--adm-surface-hover)] text-left transition-colors cursor-pointer group',
+                    isCollapsed && 'justify-center p-1.5'
+                  )}
+                >
+                  <div
+                    className="size-8 rounded-[var(--adm-radius-sm)] bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] border border-[var(--adm-brand-tint-border)] flex items-center justify-center font-bold text-[12px] shrink-0"
+                    title={`${currentUser.name} (${currentUser.roleName})`}
+                  >
+                    {userInitials}
+                  </div>
 
-              {!isCollapsed && (
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-semibold text-[var(--adm-ink)] truncate leading-tight">
-                    {currentUser.name}
-                  </div>
-                  <div className="adm-aux-text font-medium truncate mt-0.5">
-                    {currentUser.roleName}
-                  </div>
-                </div>
-              )}
-            </div>
+                  {!isCollapsed && (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-semibold text-[var(--adm-ink)] truncate leading-tight">
+                          {currentUser.name}
+                        </div>
+                        <div className="adm-aux-text font-medium truncate mt-0.5">
+                          {currentUser.roleName}
+                        </div>
+                      </div>
+                      <Palette
+                        className="size-3.5 text-[var(--adm-ink-muted)] group-hover:text-[var(--adm-brand-text)] shrink-0 transition-colors"
+                        aria-hidden="true"
+                      />
+                    </>
+                  )}
+                </button>
+              </AdminTooltip>
+            </>
           )}
 
           <form action="/admin/logout" method="POST">
@@ -654,19 +683,33 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
             </nav>
 
             {/* Footer móvil */}
-            <div className="p-3.5 border-t border-[var(--adm-border)] bg-[var(--adm-surface-subtle)] space-y-3 shrink-0">
+            <div className="relative p-3.5 border-t border-[var(--adm-border)] bg-[var(--adm-surface-subtle)] space-y-3 shrink-0">
               {currentUser && (
-                <div className="flex items-center gap-2.5 p-2 rounded-[var(--adm-radius-md)] bg-[var(--adm-surface)] border border-[var(--adm-border)]">
-                  <div className="size-8 rounded-[var(--adm-radius-sm)] bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] flex items-center justify-center font-bold text-[12px] shrink-0">
-                    {userInitials}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-semibold text-[var(--adm-ink)] truncate">
-                      {currentUser.name}
+                <>
+                  <ProfileThemePicker
+                    open={isThemePickerOpen}
+                    onClose={() => setIsThemePickerOpen(false)}
+                    anchorClassName="absolute bottom-full left-3.5 mb-2"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsThemePickerOpen((prev) => !prev)}
+                    aria-expanded={isThemePickerOpen}
+                    aria-label="Personalizar colores del perfil"
+                    className="adm-focus-ring w-full flex items-center gap-2.5 p-2 rounded-[var(--adm-radius-md)] bg-[var(--adm-surface)] border border-[var(--adm-border)] hover:border-[var(--adm-border-control)] text-left transition-colors cursor-pointer"
+                  >
+                    <div className="size-8 rounded-[var(--adm-radius-sm)] bg-[var(--adm-brand-tint)] text-[var(--adm-brand-tint-ink)] flex items-center justify-center font-bold text-[12px] shrink-0">
+                      {userInitials}
                     </div>
-                    <div className="adm-aux-text truncate">{currentUser.email}</div>
-                  </div>
-                </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold text-[var(--adm-ink)] truncate">
+                        {currentUser.name}
+                      </div>
+                      <div className="adm-aux-text truncate">{currentUser.email}</div>
+                    </div>
+                    <Palette className="size-3.5 text-[var(--adm-ink-muted)] shrink-0" aria-hidden="true" />
+                  </button>
+                </>
               )}
               <div className="flex items-center justify-between gap-2">
                 <button

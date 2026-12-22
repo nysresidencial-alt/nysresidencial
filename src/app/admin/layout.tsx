@@ -13,7 +13,7 @@ export default async function AdminLayout({
   const session = await getAdminSession()
 
   return (
-    <AdminThemeScope>
+    <AdminThemeScope initialThemePrefs={session?.themePreferences ?? undefined}>
       <AdminTooltipProvider>
         <AdminToastProvider>
           <AdminSidebarClient

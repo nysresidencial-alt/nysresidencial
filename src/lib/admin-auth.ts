@@ -4,6 +4,7 @@ import { cache } from 'react'
 import prisma from '@/lib/db'
 import crypto from 'crypto'
 import { PermissionsMatrix } from './permissions-config'
+import { AdminThemePreferences, normalizeThemePreferences } from './admin-theme-presets'
 
 const SESSION_COOKIE_NAME = 'nys_admin_auth_session'
 const SECRET_KEY = process.env.SUPABASE_JWT_SECRET || 'nys_residencial_superadmin_salt_2026_secure'
@@ -16,6 +17,7 @@ export interface AdminUserSession {
   roleName: string
   isSuperadmin: boolean
   permissions: PermissionsMatrix
+  themePreferences?: AdminThemePreferences | null
 }
 
 function sign(payload: string): string {
@@ -120,6 +122,9 @@ export const getAdminSession = cache(async (): Promise<AdminUserSession | null> 
       roleName: user.role.name,
       isSuperadmin,
       permissions: mergedPermissions,
+      themePreferences: user.themePreferences
+        ? normalizeThemePreferences(user.themePreferences)
+        : null,
     }
   } catch (e) {
     console.error('Error fetching admin session:', e)
