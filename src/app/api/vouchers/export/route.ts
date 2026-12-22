@@ -26,15 +26,18 @@ export async function GET(request: NextRequest) {
 
   const year = yearStr ? parseInt(yearStr, 10) : 2026
 
-  // 2. Construir filtros de consulta
-  const whereClause: any = { year }
+  // 2. Construir filtros de consulta (excluyendo propietarios ocultos)
+  const whereClause: any = {
+    year,
+    contract: { isOwnerActive: true },
+  }
 
   if (month && month !== 'TODOS') {
     whereClause.month = month.toUpperCase()
   }
 
   if (building && building !== 'TODOS') {
-    whereClause.contract = { building: building.toUpperCase() }
+    whereClause.contract = { isOwnerActive: true, building: building.toUpperCase() }
   }
 
   if (companyCode && companyCode !== 'TODOS') {

@@ -23,6 +23,7 @@ export default async function ReajustesAdminPage() {
 
   const [companies, contracts, emailConfig, managementCompanies] = await Promise.all([
     prisma.ownerCompany.findMany({
+      where: { contracts: { some: { isOwnerActive: true } } },
       select: { id: true, code: true, name: true },
       orderBy: { code: 'asc' },
     }),

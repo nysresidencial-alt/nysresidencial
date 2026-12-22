@@ -24,6 +24,7 @@ export default async function ContratosAdminPage() {
 
   // 1. Obtener empresas propietarias
   const companies = await prisma.ownerCompany.findMany({
+    where: { contracts: { some: { isOwnerActive: true } } },
     select: { id: true, code: true, name: true },
     orderBy: { code: 'asc' },
   })

@@ -21,6 +21,7 @@ export default async function OrdenesTrabajoPage() {
       orderBy: { name: 'asc' },
     }),
     prisma.rentalContract.findMany({
+      where: { isOwnerActive: true },
       orderBy: [{ building: 'asc' }, { unitNumber: 'asc' }],
       select: {
         id: true,
@@ -45,6 +46,7 @@ export default async function OrdenesTrabajoPage() {
       },
     }),
     prisma.ownerCompany.findMany({
+      where: { contracts: { some: { isOwnerActive: true } } },
       orderBy: { name: 'asc' },
       select: {
         id: true,
@@ -55,6 +57,7 @@ export default async function OrdenesTrabajoPage() {
       },
     }),
     prisma.propertyOwner.findMany({
+      where: { isActive: true },
       orderBy: { name: 'asc' },
       select: {
         id: true,

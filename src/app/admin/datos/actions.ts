@@ -283,7 +283,11 @@ export async function executeExcelImport(
     for (const c of dbCompanies) {
       companyMap.set(c.code.toUpperCase(), c.id)
       companyMap.set(c.name.toLowerCase(), c.id)
-      if (c.code === 'JR') companyMap.set('jose retamal', c.id)
+      if (c.code === 'JR') {
+        companyMap.set('jose retamal', c.id)
+        companyMap.set('sucesion jfr', c.id)
+        companyMap.set('sucesión jfr', c.id)
+      }
       if (c.code === 'BC') companyMap.set('buses cipreses', c.id)
       if (c.code === 'GP') companyMap.set('grand prix', c.id)
       if (c.code === 'RB') companyMap.set('retamal y bustos', c.id)

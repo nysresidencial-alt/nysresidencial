@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
         },
         {
           'EMPRESA': 'JR',
-          'NOMBRE EMPRESA': 'Jose Retamal',
+          'NOMBRE EMPRESA': 'Sucesión JFR',
           'Nuevo asignatario': '',
           'MES': 'NOVIEMBRE',
           'N° RECIBO': '',
@@ -136,8 +136,9 @@ export async function GET(request: NextRequest) {
         },
       ]
     } else {
-      // Exportación de toda la base de datos real con todas sus liquidaciones
+      // Exportación de toda la base de datos real con todas sus liquidaciones (solo propietarios activos)
       const vouchers = await prisma.leaseVoucher.findMany({
+        where: { contract: { isOwnerActive: true } },
         include: {
           contract: {
             include: { company: true },

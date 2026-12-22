@@ -25,6 +25,7 @@ export default async function VouchersAdminPage() {
   // 1. Obtener empresas propietarias y administración predeterminada
   const [companies, defaultManagement] = await Promise.all([
     prisma.ownerCompany.findMany({
+      where: { contracts: { some: { isOwnerActive: true } } },
       select: { id: true, code: true, name: true },
       orderBy: { code: 'asc' },
     }),

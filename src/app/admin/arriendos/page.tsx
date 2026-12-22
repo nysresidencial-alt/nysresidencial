@@ -24,6 +24,7 @@ export default async function ArriendosAdminPage() {
   // 1. Obtener empresas propietarias y administraciones
   const [companies, managementCompanies] = await Promise.all([
     prisma.ownerCompany.findMany({
+      where: { contracts: { some: { isOwnerActive: true } } },
       select: { id: true, code: true, name: true },
       orderBy: { code: 'asc' },
     }),
