@@ -8,10 +8,16 @@ export type AdminModule =
   | 'solicitudes'
   | 'oficinas'
   | 'usuarios'
+  | 'dashboard'
   | 'vouchers'
   | 'arriendos'
+  | 'contratos'
+  | 'reajustes'
   | 'propietarios'
   | 'ordenes_trabajo'
+  | 'datos'
+  | 'correos'
+  | 'conciliacion'
   | 'contabilidad' // Reservado para futura fase
 
 export type ActionType = 'view' | 'create' | 'edit' | 'delete'
@@ -124,6 +130,48 @@ export const ADMIN_MODULES: {
     hasCrud: true,
   },
   {
+    key: 'dashboard',
+    name: 'Dashboard Ejecutivo',
+    href: '/admin/dashboard',
+    description: 'Resumen de ingresos, ocupación y KPIs financieros',
+    hasCrud: false,
+  },
+  {
+    key: 'contratos',
+    name: 'Contratos y Renovaciones',
+    href: '/admin/contratos',
+    description: 'Control preventivo de vigencias y cláusulas',
+    hasCrud: false,
+  },
+  {
+    key: 'reajustes',
+    name: 'Reajustes',
+    href: '/admin/reajustes',
+    description: 'Reajustes semestrales por tasa, IPC y notificaciones',
+    hasCrud: false,
+  },
+  {
+    key: 'conciliacion',
+    name: 'Conciliación Caja Chica',
+    href: '/admin/contabilidad/conciliacion',
+    description: 'Conciliación mensual Caja Chica (.xlsx) vs FORBI (.pdf)',
+    hasCrud: false,
+  },
+  {
+    key: 'datos',
+    name: 'Carga de Datos (Excel)',
+    href: '/admin/datos',
+    description: 'Importar y exportar la base completa',
+    hasCrud: false,
+  },
+  {
+    key: 'correos',
+    name: 'Correos Masivos',
+    href: '/admin/correos',
+    description: 'Envío de avisos y notificaciones masivas',
+    hasCrud: false,
+  },
+  {
     key: 'contabilidad',
     name: 'Contabilidad',
     href: '/admin/contabilidad',
@@ -150,6 +198,12 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       vouchers: { view: true, create: true, edit: true, delete: true },
       propietarios: { view: true, create: true, edit: true, delete: true },
       ordenes_trabajo: { view: true, create: true, edit: true, delete: true },
+      dashboard: { view: true },
+      contratos: { view: true },
+      reajustes: { view: true },
+      conciliacion: { view: true },
+      datos: { view: true },
+      correos: { view: true },
       contabilidad: { view: true, create: true, edit: true, delete: true },
     },
   },
@@ -170,6 +224,12 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       vouchers: { view: false },
       propietarios: { view: false },
       ordenes_trabajo: { view: false },
+      dashboard: { view: false },
+      contratos: { view: false },
+      reajustes: { view: false },
+      conciliacion: { view: false },
+      datos: { view: false },
+      correos: { view: false },
       contabilidad: { view: false },
     },
   },
@@ -182,6 +242,12 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       vouchers: { view: true, create: true, edit: true, delete: true },
       propietarios: { view: true, create: true, edit: true, delete: true },
       contabilidad: { view: true, create: true, edit: true, delete: true },
+      dashboard: { view: true },
+      contratos: { view: true },
+      reajustes: { view: true },
+      datos: { view: true },
+      correos: { view: true },
+      conciliacion: { view: false },
       clientes: { view: true },
       propiedades: { view: true },
       portafolio: { view: true },
@@ -210,6 +276,12 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       arriendos: { view: false },
       vouchers: { view: false },
       propietarios: { view: false },
+      dashboard: { view: false },
+      contratos: { view: false },
+      reajustes: { view: false },
+      conciliacion: { view: false },
+      datos: { view: false },
+      correos: { view: false },
       contabilidad: { view: false },
     },
   },

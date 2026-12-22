@@ -1,5 +1,4 @@
 import { requireAdminAuth } from '@/lib/admin-auth'
-import { redirect } from 'next/navigation'
 import type { Metadata } from 'next'
 import { ConciliacionManager } from '@/components/admin/conciliacion/ConciliacionManager'
 
@@ -12,12 +11,7 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function ConciliacionCajaChicaPage() {
-  const session = await requireAdminAuth('contabilidad', 'view')
-
-  const isContabilidad = session.roleName?.toLowerCase().includes('contabilidad')
-  if (!session.isSuperadmin && !isContabilidad) {
-    redirect('/admin')
-  }
+  await requireAdminAuth('conciliacion', 'view')
 
   return (
     <div className="p-4 md:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">

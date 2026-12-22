@@ -140,19 +140,27 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
         key !== 'arriendos' &&
         key !== 'contratos' &&
         key !== 'reajustes' &&
-        key !== 'ordenes_trabajo'
+        key !== 'ordenes_trabajo' &&
+        key !== 'conciliacion'
       );
     }
     if (currentUser.isSuperadmin) return true;
 
-    // Módulo de Mantención (exclusivo para Mantencion o quien tenga permiso explícito)
-    if (key === 'ordenes_trabajo') {
-      const roleLower = currentUser.roleName?.toLowerCase() || '';
-      const isMantencion = roleLower.includes('mantencion') || roleLower.includes('mantención');
-      return Boolean(isMantencion || (currentUser.permissions?.[key]?.view ?? false));
+    // Conciliación Caja Chica: solo visible para Superadmin o si se habilita explícitamente
+    if (key === 'conciliacion') {
+      return Boolean(currentUser.permissions?.conciliacion?.view);
     }
 
-    // Módulos contables
+    // Módulo de Mantención (exclusivo para Mantencion o quien tenga permiso explícito)
+    if (key === 'ordenes_trabajo') {
+      const explicit = currentUser.permissions?.[key]?.view;
+      if (explicit !== undefined) return Boolean(explicit);
+      const roleLower = currentUser.roleName?.toLowerCase() || '';
+      const isMantencion = roleLower.includes('mantencion') || roleLower.includes('mantención');
+      return Boolean(isMantencion);
+    }
+
+    // Módulos contables (respetan el permiso explícito si está configurado, sino fallback por rol)
     if (
       key === 'dashboard' ||
       key === 'vouchers' ||
@@ -164,8 +172,10 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
       key === 'correos' ||
       key === 'contabilidad'
     ) {
+      const explicit = currentUser.permissions?.[key]?.view;
+      if (explicit !== undefined) return Boolean(explicit);
       const isContabilidad = currentUser.roleName?.toLowerCase().includes('contabilidad');
-      return Boolean(isContabilidad || (currentUser.permissions?.[key]?.view ?? false));
+      return Boolean(isContabilidad);
     }
 
     const modPerm = currentUser.permissions?.[key];
@@ -234,7 +244,7 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
           description: 'Gestión de Asignatarios, RUT y cartera',
         },
         {
-          key: 'contabilidad',
+          key: 'conciliacion',
           name: 'Conciliación Caja Chica',
           href: '/admin/contabilidad/conciliacion',
           icon: Scale,
