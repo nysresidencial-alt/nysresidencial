@@ -170,21 +170,31 @@ export function DifferencesTable({
             </div>
           </div>
 
-          <div className="text-right">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--adm-ink-muted)]">
-              Total gastos no emparejados
-            </div>
-            <div
-              className={cn(
-                'text-[16px] font-bold adm-tabular',
-                isPdf ? 'text-[var(--adm-info-ink)]' : 'text-[var(--adm-brand-tint-ink)]'
-              )}
-            >
-              {formatCLP(totalGasto)}
+          <div className="text-right flex items-center gap-4 flex-wrap">
+            <div>
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--adm-ink-muted)]">
+                Gastos no emparejados
+              </div>
+              <div
+                className={cn(
+                  'text-[16px] font-bold adm-tabular',
+                  isPdf ? 'text-[var(--adm-info-ink)]' : 'text-[var(--adm-brand-tint-ink)]'
+                )}
+              >
+                {formatCLP(totalGasto)}
+              </div>
             </div>
             {totalNeto !== -totalGasto && (
-              <div className="text-[11px] text-[var(--adm-ink-muted)] adm-tabular">
-                Neto: {formatCLP(totalNeto)}
+              <div className="border-l border-[var(--adm-border)] pl-4">
+                <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--adm-ink-muted)]">
+                  Ingresos / Neto
+                </div>
+                <div className="text-[14px] font-semibold adm-tabular text-[var(--adm-success-ink)]">
+                  +{formatCLP(totalNeto + totalGasto)}{' '}
+                  <span className="text-[var(--adm-ink-muted)] font-normal">
+                    (Neto: {formatCLP(totalNeto)})
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -285,35 +295,30 @@ export function DifferencesTable({
               const isDup = duplicadosSet.has(r.id)
               return (
                 <AdminTableRow key={r.id}>
-                  <AdminTableCell className="adm-tabular font-mono text-[12px] text-[var(--adm-ink-muted)] whitespace-nowrap">
+                  <AdminTableCell className="py-2 px-2.5 adm-tabular font-mono text-[12px] text-[var(--adm-ink-muted)] whitespace-nowrap w-[64px]">
                     #{r.filaORegistro}
                   </AdminTableCell>
-                  <AdminTableCell className="adm-tabular whitespace-nowrap">
+                  <AdminTableCell className="py-2 px-2.5 adm-tabular whitespace-nowrap w-[104px]">
                     {r.fechaDisplay}
                   </AdminTableCell>
-                  <AdminTableCell className="whitespace-nowrap">
+                  <AdminTableCell className="py-2 px-2.5 whitespace-nowrap w-[86px]">
                     {r.empresa ? (
                       <AdminBadge tone="neutral">{r.empresa}</AdminBadge>
                     ) : (
                       <span className="text-[var(--adm-ink-muted)]">—</span>
                     )}
                   </AdminTableCell>
-                  <AdminTableCell className="adm-tabular whitespace-nowrap">
+                  <AdminTableCell className="py-2 px-2.5 adm-tabular whitespace-nowrap w-[60px]">
                     {r.rendicion || '—'}
                   </AdminTableCell>
-                  <AdminTableCell className="min-w-[200px]">
-                    <div className="font-medium text-[var(--adm-ink)] leading-snug">
-                      {r.glosa}
-                    </div>
-                    {r.receptor && (
-                      <div className="text-[11px] text-[var(--adm-ink-muted)] mt-0.5">
-                        Receptor: {r.receptor}
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                      <AdminBadge tone={isPdf ? 'info' : 'brand'}>
-                        {isPdf ? 'Solo PDF' : 'Solo Excel'}
-                      </AdminBadge>
+                  <AdminTableCell className="py-2 px-2.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-medium text-[var(--adm-ink)] leading-snug">
+                        {r.glosa}
+                      </span>
+                      {r.monto > 0 && (
+                        <AdminBadge tone="success">Ingreso</AdminBadge>
+                      )}
                       {isDup && (
                         <AdminBadge tone="warning">
                           <AlertTriangle className="size-3" />
@@ -321,10 +326,15 @@ export function DifferencesTable({
                         </AdminBadge>
                       )}
                     </div>
+                    {r.receptor && (
+                      <div className="text-[11px] text-[var(--adm-ink-muted)] mt-0.5">
+                        Receptor: {r.receptor}
+                      </div>
+                    )}
                   </AdminTableCell>
                   <AdminTableCell
                     className={cn(
-                      'text-right font-semibold adm-tabular whitespace-nowrap',
+                      'py-2 px-3 text-right font-semibold adm-tabular whitespace-nowrap w-[115px]',
                       r.monto < 0
                         ? 'text-[var(--adm-danger-ink)]'
                         : 'text-[var(--adm-success-ink)]'

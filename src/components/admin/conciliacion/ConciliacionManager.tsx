@@ -201,6 +201,40 @@ export function ConciliacionManager() {
     [result]
   )
 
+  // Sugerencias de posibles montos digitados distinto (misma fecha y mismo signo entre soloPdf y soloExcel)
+  const possibleAmountMismatches = useMemo(() => {
+    if (!result || result.soloPdf.length === 0 || result.soloExcel.length === 0) {
+      return []
+    }
+    const pairs: {
+      id: string
+      pdf: (typeof result.soloPdf)[number]
+      excel: (typeof result.soloExcel)[number]
+      diff: number
+    }[] = []
+    const usedExcel = new Set<string>()
+    for (const pdfRec of result.soloPdf) {
+      const sameSign = (a: number, b: number) => (a < 0 && b < 0) || (a > 0 && b > 0)
+      const match = result.soloExcel.find(
+        (exRec) =>
+          !usedExcel.has(exRec.id) &&
+          exRec.fecha === pdfRec.fecha &&
+          sameSign(exRec.monto, pdfRec.monto) &&
+          (!pdfRec.rendicion || !exRec.rendicion || pdfRec.rendicion === exRec.rendicion)
+      )
+      if (match) {
+        usedExcel.add(match.id)
+        pairs.push({
+          id: `${pdfRec.id}-${match.id}`,
+          pdf: pdfRec,
+          excel: match,
+          diff: pdfRec.monto - match.monto,
+        })
+      }
+    }
+    return pairs
+  }, [result])
+
   const canCompare =
     excelStatus === 'loaded' &&
     pdfStatus === 'loaded' &&
@@ -480,6 +514,18 @@ export function ConciliacionManager() {
                     {formatCLP(result.diferenciaGastos)}
                   </strong>
                 </p>
+                {result.diferenciaIngresos !== 0 && (
+                  <p className="text-[12px] text-[var(--adm-ink-secondary)] mt-0.5 adm-tabular font-mono">
+                    Diferencia en Ingresos (PDF − Excel):{' '}
+                    <strong className="text-[var(--adm-ink)]">
+                      {formatCLP(result.diferenciaIngresos)}
+                    </strong>{' '}
+                    · Diferencia Neta total:{' '}
+                    <strong className="text-[var(--adm-ink)]">
+                      {formatCLP(result.diferenciaNeto)}
+                    </strong>
+                  </p>
+                )}
               </div>
             </div>
 
@@ -520,8 +566,40 @@ export function ConciliacionManager() {
             </div>
           )}
 
-          {/* 3b. Dos tablas de diferencias */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          {/* Pistas rápidas: posibles diferencias de monto en misma fecha/rendición */}
+          {possibleAmountMismatches.length > 0 && (
+            <div className="rounded-[var(--adm-radius-lg)] border border-[var(--adm-info-border)] bg-[var(--adm-info-bg)]/50 p-4">
+              <div className="flex items-center gap-2 text-[13px] font-bold text-[var(--adm-info-ink)]">
+                <Scale className="size-4 shrink-0" />
+                <span>
+                  Posibles movimientos con monto distinto ({possibleAmountMismatches.length}{' '}
+                  {possibleAmountMismatches.length === 1 ? 'pista' : 'pistas'})
+                </span>
+              </div>
+              <p className="text-[12px] text-[var(--adm-ink-secondary)] mt-0.5">
+                Registros no emparejados que comparten fecha, tipo y rendición entre PDF y Excel:
+              </p>
+              <ul className="mt-2 space-y-1.5 text-[12px] text-[var(--adm-ink)]">
+                {possibleAmountMismatches.map((m) => (
+                  <li key={m.id} className="adm-tabular flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold">{m.pdf.fechaDisplay}</span>
+                    <span className="text-[var(--adm-ink-muted)]">·</span>
+                    <span>
+                      PDF #{m.pdf.filaORegistro}: <strong>{formatCLP(m.pdf.monto)}</strong> ({m.pdf.glosa})
+                    </span>
+                    <span className="text-[var(--adm-ink-muted)]">vs</span>
+                    <span>
+                      Excel #{m.excel.filaORegistro}: <strong>{formatCLP(m.excel.monto)}</strong> ({m.excel.glosa})
+                    </span>
+                    <AdminBadge tone="warning">Dif: {formatCLP(m.diff)}</AdminBadge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* 3b. Dos tablas de diferencias (ancho completo para evitar scroll horizontal) */}
+          <div className="space-y-4">
             <DifferencesTable
               variant="pdf"
               title="Solo en PDF (FORBI)"
