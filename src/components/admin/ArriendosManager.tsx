@@ -1,7 +1,8 @@
 'use client'
 
-import React, { useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react'
+import React, { useState, useMemo, useEffect, useRef, useSyncExternalStore, startTransition } from 'react'
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import {
   Building,
   Plus,
@@ -40,7 +41,12 @@ import {
   X,
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
-import { ContractEditModal, ContractItem } from './ContractEditModal'
+import type { ContractItem } from './ContractEditModal'
+
+const ContractEditModal = dynamic(
+  () => import('./ContractEditModal').then((m) => m.ContractEditModal),
+  { ssr: false }
+)
 import { deleteContractRecord, changeContractStatus } from '@/app/admin/arriendos/actions'
 import { normalizePercentToDisplay } from '@/lib/rent-adjustments'
 import { useAdminTheme } from '@/components/admin/AdminThemeProvider'
@@ -337,7 +343,12 @@ export function ArriendosManager({
   const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   const [contracts, setContracts] = useState<ContractItem[]>(initialContracts)
-  const [editingContract, setEditingContract] = useState<ContractItem | null>(null)
+  const [editingContract, setEditingContractRaw] = useState<ContractItem | null>(null)
+  const setEditingContract = (val: React.SetStateAction<ContractItem | null>) => {
+    startTransition(() => {
+      setEditingContractRaw(val)
+    })
+  }
   const [modalInitialMode, setModalInitialMode] = useState<'view' | 'edit'>('view')
   const [isCreating, setIsCreating] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())

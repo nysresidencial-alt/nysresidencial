@@ -820,11 +820,11 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
                     ATACAMA · SANTIAGO · TALCA · CURICÓ · MAULE · CONCEPCIÓN · OSORNO
                   </p>
                   <p className="text-[11px] text-zinc-400 mt-1">
-                    Documento elaborado por NyS Propiedades · Valores sujetos a disponibilidad
+                    Documento elaborado por NyS Residencial · Valores sujetos a disponibilidad
                   </p>
                 </div>
                 <p className="text-xs text-[#ce1156] font-extrabold tracking-wider shrink-0">
-                  www.nys.cl
+                  www.nysresidencial.cl
                 </p>
               </div>
             </div>
@@ -851,7 +851,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
                 <span>NEGOCIOS Y SOLUCIONES INMOBILIARIAS</span>
               </div>
               <div className="text-[11px] text-zinc-500 font-medium">
-                www.nys.cl | Portafolio de Propiedades | {defaultDate}
+                www.nysresidencial.cl | Portafolio de Propiedades | {defaultDate}
               </div>
             </div>
 
@@ -883,7 +883,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
             </div>
 
             <div className="mt-auto pt-6 text-[11px] text-zinc-400 border-t border-zinc-100">
-              Documento comercial elaborado por NyS Propiedades. Todos los valores y disponibilidades reflejados corresponden a la fecha de emisión ({defaultDate}).
+              Documento comercial elaborado por NyS Residencial. Todos los valores y disponibilidades reflejados corresponden a la fecha de emisión ({defaultDate}).
             </div>
           </div>
         )}
@@ -911,7 +911,7 @@ export function PortfolioView({ properties, currentDateText }: PortfolioViewProp
                 <span>NEGOCIOS Y SOLUCIONES INMOBILIARIAS</span>
               </div>
               <div className="text-[10px] text-zinc-500 font-medium">
-                www.nys.cl | Portafolio | {defaultDate}
+                www.nysresidencial.cl | Portafolio | {defaultDate}
               </div>
             </div>
 
