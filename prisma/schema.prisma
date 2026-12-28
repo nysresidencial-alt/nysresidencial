@@ -227,6 +227,7 @@ model RentalContract {
   
   vouchers              LeaseVoucher[]
   workOrders            WorkOrder[]
+  budgets               MaintenanceBudget[]
   rentAdjustments       RentAdjustment[]
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
@@ -375,9 +376,62 @@ model WorkOrder {
   observations  String?              // OBSERVACIONES
 
   // Auditoría
+  budgets       MaintenanceBudget[]
   createdBy     String?
   createdAt     DateTime             @default(now())
   updatedAt     DateTime             @updatedAt
+}
+
+model BudgetCatalogItem {
+  id               String   @id @default(cuid())
+  name             String   @unique // Nombre normalizado del producto (ej: "RODILLO CORTA GOTA 18CM")
+  defaultUnit      String   @default("UN") // UN, GL, MT, KG, CJ, etc.
+  lastUnitPriceNet Float    @default(0) // Último P.U (NETO) registrado
+  usageCount       Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model MaintenanceBudget {
+  id               String          @id @default(cuid())
+  budgetNumber     Int             @unique // Correlativo de Presupuesto (1, 2, 3...)
+  status           String          @default("En Revisión") // "Borrador", "En Revisión", "Aprobado", "Rechazado"
+  reportDate       String?         // FECHA (ej: "2026-12-22" o "22-12-2026")
+
+  // Vínculo opcional con propiedad/contrato y con orden de trabajo
+  contractId       String?
+  contract         RentalContract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  workOrderId      String?
+  workOrder        WorkOrder?      @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+
+  // Datos de propiedad
+  ownerName        String          // PROPIETARIO
+  propertyName     String          // EDIFICIO
+  unitLabel        String          @default("DEPTO") // DEPTO, CASA, LOCAL, BODEGA, ESTAC., OFICINA
+  unitNumber       String?         // E-401, 795, etc.
+  tenantName       String?         // Arrendatario opcional de referencia
+
+  // Ítems de materiales/productos
+  // [{ product, unit, quantity, unitPriceNet, totalNet, invoiceNumber, workDescription }]
+  items            Json?
+
+  // Totales (auto-calculados y modificables)
+  materialsTotal   Float           @default(0) // Total Materiales
+  laborCost        Float           @default(0) // Mano de obra total
+  laborDetail      String?         // Detalle/boleta mano de obra resumen
+  laborItems       Json?           // Lista de mano de obra [{ detail, cost }]
+  subtotal         Float           @default(0) // Total Materiales + Mano de obra
+  otherPercent     Float           @default(10) // % Otros Varios (por defecto 10)
+  otherCost        Float           @default(0) // Otros Varios ($)
+  totalNet         Float           @default(0) // Total (Neto)
+  ivaRate          Float           @default(19) // % IVA (por defecto 19)
+  ivaAmount        Float           @default(0) // IVA ($)
+  grandTotal       Float           @default(0) // TOTAL ($)
+
+  observations     String?         // Observaciones / motivo de rechazo
+  createdBy        String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 }
 
 

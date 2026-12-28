@@ -15,6 +15,7 @@ export type AdminModule =
   | 'reajustes'
   | 'propietarios'
   | 'ordenes_trabajo'
+  | 'presupuestos'
   | 'datos'
   | 'correos'
   | 'conciliacion'
@@ -130,6 +131,13 @@ export const ADMIN_MODULES: {
     hasCrud: true,
   },
   {
+    key: 'presupuestos',
+    name: 'Presupuestos',
+    href: '/admin/presupuestos',
+    description: 'Informes de reparación y mantención con catálogo auto-poblado y PDF',
+    hasCrud: true,
+  },
+  {
     key: 'dashboard',
     name: 'Dashboard Ejecutivo',
     href: '/admin/dashboard',
@@ -198,6 +206,7 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       vouchers: { view: true, create: true, edit: true, delete: true },
       propietarios: { view: true, create: true, edit: true, delete: true },
       ordenes_trabajo: { view: true, create: true, edit: true, delete: true },
+      presupuestos: { view: true, create: true, edit: true, delete: true },
       dashboard: { view: true },
       contratos: { view: true },
       reajustes: { view: true },
@@ -224,6 +233,7 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
       vouchers: { view: false },
       propietarios: { view: false },
       ordenes_trabajo: { view: false },
+      presupuestos: { view: false },
       dashboard: { view: false },
       contratos: { view: false },
       reajustes: { view: false },
@@ -265,6 +275,7 @@ export const DEFAULT_ROLES: AdminRoleConfig[] = [
     isSystem: true,
     permissions: {
       ordenes_trabajo: { view: true, create: true, edit: true, delete: true },
+      presupuestos: { view: true, create: true, edit: true, delete: true },
       propiedades: { view: false },
       clientes: { view: false },
       portafolio: { view: false },

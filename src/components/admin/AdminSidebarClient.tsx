@@ -32,6 +32,7 @@ import {
   TrendingUp,
   Scale,
   Palette,
+  Calculator,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAdminTheme } from '@/components/admin/AdminThemeProvider';
@@ -144,6 +145,7 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
         key !== 'contratos' &&
         key !== 'reajustes' &&
         key !== 'ordenes_trabajo' &&
+        key !== 'presupuestos' &&
         key !== 'conciliacion'
       );
     }
@@ -161,6 +163,14 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
       const roleLower = currentUser.roleName?.toLowerCase() || '';
       const isMantencion = roleLower.includes('mantencion') || roleLower.includes('mantención');
       return Boolean(isMantencion);
+    }
+
+    if (key === 'presupuestos') {
+      const explicit = currentUser.permissions?.presupuestos?.view;
+      if (explicit !== undefined) return Boolean(explicit);
+      const roleLower = currentUser.roleName?.toLowerCase() || '';
+      const isMantencion = roleLower.includes('mantencion') || roleLower.includes('mantención');
+      return Boolean(isMantencion || currentUser.permissions?.ordenes_trabajo?.view);
     }
 
     // Módulos contables (respetan el permiso explícito si está configurado, sino fallback por rol)
@@ -197,6 +207,13 @@ export function AdminSidebarClient({ children, currentUser }: AdminSidebarProps)
           href: '/admin/ordenes-trabajo',
           icon: Wrench,
           description: 'Emisión de órdenes de trabajo, PDF y directorio de maestros',
+        },
+        {
+          key: 'presupuestos',
+          name: 'Presupuestos',
+          href: '/admin/presupuestos',
+          icon: Calculator,
+          description: 'Informes de reparación, catálogo de ítems y PDF',
         },
       ],
     },

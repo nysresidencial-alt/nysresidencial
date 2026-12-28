@@ -54,6 +54,12 @@ import {
   formatWorkOrderDate,
   formatWorkOrderMoney,
 } from '@/lib/work-order-pdf'
+import {
+  BudgetPdfData,
+  formatBudgetClp,
+  formatBudgetDate,
+  generateBudgetPdf,
+} from '@/lib/budget-pdf'
 import { WorkOrderPreviewModal } from './WorkOrderPreviewModal'
 import {
   AdminBadge,
@@ -74,6 +80,12 @@ type AdminBadgeTone = NonNullable<AdminBadgeProps['tone']>
 export interface ContractWorkOrderSummary extends WorkOrderPdfData {
   id: string
   status: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface ContractBudgetSummary extends BudgetPdfData {
+  id: string
   createdAt?: string
   updatedAt?: string
 }
@@ -148,6 +160,7 @@ export interface ContractItem {
     paymentDate: string | null
   } | null
   workOrders?: ContractWorkOrderSummary[]
+  budgets?: ContractBudgetSummary[]
 }
 
 interface ContractEditModalProps {
@@ -1338,6 +1351,7 @@ export function ContractEditModal({
         ...res.contract,
         additionalContacts: normalizeAdditionalContacts(res.contract.additionalContacts),
         workOrders: contract?.workOrders || [],
+        budgets: contract?.budgets || [],
       } as ContractItem
       resetDraftRefsFromContract(mergedSaved)
       setHasDraftMutation(false)
@@ -2307,6 +2321,85 @@ export function ContractEditModal({
                   ))}
                 </div>
               )}
+
+              {/* Presupuestos de Mantención vinculados */}
+              <div className="pt-2 border-t border-[var(--adm-border)] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[12px] font-bold uppercase tracking-[0.04em] text-[var(--adm-ink-secondary)]">
+                    Presupuestos vinculados ({contract.budgets?.length || 0})
+                  </span>
+                  {contract.budgets && contract.budgets.length > 0 && (
+                    <span className="adm-tabular text-[12px] font-semibold text-[var(--adm-ink)]">
+                      Aprobados: ${' '}
+                      {formatBudgetClp(
+                        contract.budgets
+                          .filter((b) => b.status === 'Aprobado')
+                          .reduce((sum, b) => sum + (Number(b.grandTotal) || 0), 0)
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                {!contract.budgets || contract.budgets.length === 0 ? (
+                  <p className="text-[12px] text-[var(--adm-ink-secondary)]">
+                    No hay presupuestos vinculados a esta propiedad todavía.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--adm-border)] overflow-hidden rounded-[var(--adm-radius-md)] border border-[var(--adm-border)]">
+                    {contract.budgets.map((b) => (
+                      <div
+                        key={b.id}
+                        className="flex flex-wrap items-center justify-between gap-3 bg-[var(--adm-surface)] p-3 hover:bg-[var(--adm-surface-row-hover)]"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <AdminBadge tone="brand">Presupuesto #{String(b.budgetNumber).padStart(2, '0')}</AdminBadge>
+                            <span className="adm-mono text-[12px] text-[var(--adm-ink-secondary)]">
+                              {formatBudgetDate(b.reportDate)}
+                            </span>
+                            <AdminBadge
+                              tone={
+                                b.status === 'Aprobado'
+                                  ? 'success'
+                                  : b.status === 'Rechazado'
+                                  ? 'danger'
+                                  : 'warning'
+                              }
+                            >
+                              {b.status}
+                            </AdminBadge>
+                          </div>
+                          <div className="text-[12px] text-[var(--adm-ink-secondary)]">
+                            {b.items?.length || 0} ítems
+                            {b.laborDetail ? ` · Mano de obra: ${b.laborDetail}` : ''}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="adm-tabular mr-1.5 text-[14px] font-bold text-[var(--adm-ink)]">
+                            $ {formatBudgetClp(b.grandTotal)}
+                          </span>
+                          <AdminTooltip content="Descargar PDF de Presupuesto" side="top">
+                            <AdminButton
+                              type="button"
+                              variant="secondary"
+                              size="icon"
+                              aria-label={`Descargar PDF de Presupuesto ${b.budgetNumber}`}
+                              onClick={() => {
+                                const doc = generateBudgetPdf(b)
+                                doc.save(
+                                  `Presupuesto_${String(b.budgetNumber).padStart(2, '0')}_${b.propertyName}.pdf`
+                                )
+                              }}
+                            >
+                              <Download className="size-4" aria-hidden="true" />
+                            </AdminButton>
+                          </AdminTooltip>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </section>
           </div>
         )}

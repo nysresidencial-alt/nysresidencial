@@ -509,14 +509,14 @@ export function WorkOrdersManager({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                  <th className="py-3 px-4">N° OT</th>
-                  <th className="py-3 px-3">Fechas</th>
-                  <th className="py-3 px-3">Propiedad / Propietario</th>
-                  <th className="py-3 px-3">Descripción / Cargo</th>
-                  <th className="py-3 px-3">Maestro</th>
-                  <th className="py-3 px-3 text-right">Montos</th>
-                  <th className="py-3 px-3">Estado</th>
-                  <th className="py-3 px-4 text-right">Acciones</th>
+                  <th className="py-2.5 px-2.5">N° OT</th>
+                  <th className="py-2.5 px-2">Fechas</th>
+                  <th className="py-2.5 px-2">Propiedad / Propietario</th>
+                  <th className="py-2.5 px-2">Descripción / Cargo</th>
+                  <th className="py-2.5 px-2">Maestro</th>
+                  <th className="py-2.5 px-2 text-right">Montos</th>
+                  <th className="py-2.5 px-2">Estado</th>
+                  <th className="py-2.5 px-2.5 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border text-xs">
@@ -526,11 +526,11 @@ export function WorkOrdersManager({
                     className="hover:bg-muted/30 transition-colors align-top"
                   >
                     {/* N° OT */}
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3 px-2.5 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => setPreviewOrder(order)}
-                        className="inline-flex items-center px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-black text-xs hover:bg-primary/20 transition-colors cursor-pointer"
+                        className="inline-flex items-center px-2 py-1 rounded-lg bg-primary/10 text-primary font-black text-xs hover:bg-primary/20 transition-colors cursor-pointer"
                         title="Ver vista previa"
                       >
                         N° {order.orderNumber}
@@ -538,7 +538,7 @@ export function WorkOrdersManager({
                     </td>
 
                     {/* Fechas */}
-                    <td className="py-3.5 px-3 whitespace-nowrap text-muted-foreground">
+                    <td className="py-3 px-2 whitespace-nowrap text-muted-foreground">
                       <div className="font-semibold text-foreground">
                         {formatWorkOrderDate(order.startDate) || '—'}
                       </div>
@@ -550,7 +550,7 @@ export function WorkOrdersManager({
                     </td>
 
                     {/* Propiedad / Propietario */}
-                    <td className="py-3.5 px-3 min-w-[200px]">
+                    <td className="py-3 px-2">
                       <div className="font-bold text-foreground">
                         {order.propertyName}
                         {order.unitNumber ? ` · ${order.unitLabel} ${order.unitNumber}` : ''}
@@ -566,7 +566,7 @@ export function WorkOrdersManager({
                     </td>
 
                     {/* Descripción / Cargo */}
-                    <td className="py-3.5 px-3 min-w-[220px] max-w-[300px]">
+                    <td className="py-3 px-2 max-w-[220px]">
                       <div className="text-foreground font-medium line-clamp-2 whitespace-pre-line">
                         {order.description}
                       </div>
@@ -584,7 +584,7 @@ export function WorkOrdersManager({
                     </td>
 
                     {/* Maestro */}
-                    <td className="py-3.5 px-3 min-w-[160px]">
+                    <td className="py-3 px-2">
                       <div className="font-semibold text-foreground">
                         {order.providerName || '—'}
                       </div>
@@ -594,14 +594,14 @@ export function WorkOrdersManager({
                         </div>
                       )}
                       {(order.bankName || order.accountNumber) && (
-                        <div className="text-[10px] text-muted-foreground truncate max-w-[180px]">
+                        <div className="text-[10px] text-muted-foreground truncate max-w-[140px]">
                           {[order.bankName, order.accountNumber].filter(Boolean).join(' · ')}
                         </div>
                       )}
                     </td>
 
                     {/* Montos */}
-                    <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                    <td className="py-3 px-2 text-right whitespace-nowrap">
                       <div className="font-black text-foreground text-sm">
                         {formatWorkOrderMoney(order.totalCost)}
                       </div>

@@ -3,6 +3,7 @@ import { requireAdminAuth } from '@/lib/admin-auth'
 import { redirect } from 'next/navigation'
 import { ArriendosManager } from '@/components/admin/ArriendosManager'
 import { resolveWorkOrderTasks } from '@/lib/work-order-pdf'
+import { resolveBudgetItems, resolveLaborItems } from '@/lib/budget-pdf'
 import { normalizeAdditionalContacts } from '@/lib/contract-contacts'
 import { getManagementCompanies } from '@/lib/email-config'
 import type { Metadata } from 'next'
@@ -67,6 +68,9 @@ export default async function ArriendosAdminPage() {
       workOrders: {
         orderBy: [{ orderNumber: 'desc' }, { createdAt: 'desc' }],
       },
+      budgets: {
+        orderBy: [{ budgetNumber: 'desc' }, { createdAt: 'desc' }],
+      },
     },
     orderBy: [
       { building: 'asc' },
@@ -129,6 +133,13 @@ export default async function ArriendosAdminPage() {
       tasks: resolveWorkOrderTasks(wo),
       createdAt: wo.createdAt.toISOString(),
       updatedAt: wo.updatedAt.toISOString(),
+    })),
+    budgets: c.budgets.map((b) => ({
+      ...b,
+      items: resolveBudgetItems(b.items),
+      laborItems: resolveLaborItems(b.laborItems, b.laborCost, b.laborDetail),
+      createdAt: b.createdAt.toISOString(),
+      updatedAt: b.updatedAt.toISOString(),
     })),
     latestVoucher: c.vouchers[0]
       ? {
