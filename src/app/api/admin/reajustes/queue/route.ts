@@ -87,6 +87,9 @@ export async function POST(request: NextRequest) {
 
     const periodLabel = String(body.periodLabel || 'Enero 2027')
     const effectiveDate = String(body.effectiveDate || '2027-01-01')
+    const baseRatePercent = Number.isFinite(Number(body.baseRatePercent))
+      ? Number(body.baseRatePercent)
+      : 3
     const mode = body.mode === 'PRODUCCION' ? 'PRODUCCION' : 'PRUEBA'
     const testEmail = typeof body.testEmail === 'string' ? body.testEmail : undefined
 
@@ -94,6 +97,7 @@ export async function POST(request: NextRequest) {
       items,
       periodLabel,
       effectiveDate,
+      baseRatePercent,
       mode,
       testEmail,
       siteOrigin: request.nextUrl.origin,

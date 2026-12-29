@@ -6,6 +6,7 @@ import {
   type ManagementCompanyInfo,
 } from '@/lib/email-config'
 import { buildIpcNoticeEmail, buildReajusteEmail } from '@/lib/reajuste-email-template'
+import { calculateSemiannualRateAdjustment } from '@/lib/rent-adjustments'
 
 const DEFAULT_TEST_EMAIL = 'administracion@sunrisechile.cl'
 
@@ -58,6 +59,7 @@ export async function enqueueReajusteEmailBatch(params: {
   items: EnqueueNoticeItem[]
   periodLabel: string
   effectiveDate: string
+  baseRatePercent?: number
   mode: 'PRUEBA' | 'PRODUCCION'
   testEmail?: string
   siteOrigin: string
@@ -144,32 +146,64 @@ export async function enqueueReajusteEmailBatch(params: {
     let subject = ''
     let html = ''
 
-    if (item.kind === 'TASA' && item.adjustmentId) {
-      const adj = adjMap.get(item.adjustmentId)
-      if (!adj) continue
-      const built = buildReajusteEmail({
-        config: emailConfig,
-        management: mgmt,
-        tenantName: c.tenantName,
-        tenantEmail: c.tenantEmail,
-        building: c.building,
-        unitNumber: c.unitNumber,
-        periodLabel: adj.periodLabel,
-        effectiveDate: adj.effectiveDate,
-        previousRent: adj.previousRent,
-        adjustmentAmount: adj.adjustmentAmount,
-        newRent: adj.newRent,
-        appliedRate: adj.appliedRate,
-        baseRate: adj.baseRate,
-        ruleApplied: adj.ruleApplied,
-        monthsElapsed: adj.monthsElapsed,
-        notes: adj.notes,
-        isTestMode,
-        testEmailTarget,
-        siteOrigin: params.siteOrigin,
-      })
-      subject = built.subject
-      html = built.html
+    if (item.kind === 'TASA') {
+      const adj = item.adjustmentId ? adjMap.get(item.adjustmentId) : undefined
+      if (adj) {
+        const built = buildReajusteEmail({
+          config: emailConfig,
+          management: mgmt,
+          tenantName: c.tenantName,
+          tenantEmail: c.tenantEmail,
+          building: c.building,
+          unitNumber: c.unitNumber,
+          periodLabel: adj.periodLabel,
+          effectiveDate: adj.effectiveDate,
+          previousRent: adj.previousRent,
+          adjustmentAmount: adj.adjustmentAmount,
+          newRent: adj.newRent,
+          appliedRate: adj.appliedRate,
+          baseRate: adj.baseRate,
+          ruleApplied: adj.ruleApplied,
+          monthsElapsed: adj.monthsElapsed,
+          notes: adj.notes,
+          isTestMode,
+          testEmailTarget,
+          siteOrigin: params.siteOrigin,
+        })
+        subject = built.subject
+        html = built.html
+      } else {
+        const currentRent = Math.round(c.totalRent || c.baseRent || 0)
+        const calc = calculateSemiannualRateAdjustment({
+          contractDate: c.contractDate,
+          effectiveDate: params.effectiveDate,
+          currentRent,
+          baseRatePercent: params.baseRatePercent ?? 3,
+        })
+        const built = buildReajusteEmail({
+          config: emailConfig,
+          management: mgmt,
+          tenantName: c.tenantName,
+          tenantEmail: c.tenantEmail,
+          building: c.building,
+          unitNumber: c.unitNumber,
+          periodLabel: params.periodLabel,
+          effectiveDate: params.effectiveDate,
+          previousRent: calc.previousRent,
+          adjustmentAmount: calc.adjustmentAmount,
+          newRent: calc.newRent,
+          appliedRate: calc.appliedRate,
+          baseRate: calc.baseRate,
+          ruleApplied: calc.ruleLabel,
+          monthsElapsed: calc.monthsElapsed,
+          notes: null,
+          isTestMode,
+          testEmailTarget,
+          siteOrigin: params.siteOrigin,
+        })
+        subject = built.subject
+        html = built.html
+      }
     } else {
       const currentRent = Math.round(c.totalRent || c.baseRent || 0)
       const built = buildIpcNoticeEmail({

@@ -107,10 +107,7 @@ export function ReajusteSendModal({
       let canCheck = true
       let disabledReason: string | undefined
 
-      if (kind === 'TASA' && !c.periodAdjustment) {
-        canCheck = false
-        disabledReason = 'Falta aplicar reajuste en la tabla primero'
-      } else if (emailMode === 'PRODUCCION' && (!c.tenantEmail || !c.tenantEmail.includes('@'))) {
+      if (emailMode === 'PRODUCCION' && (!c.tenantEmail || !c.tenantEmail.includes('@'))) {
         canCheck = false
         disabledReason = 'Sin correo registrado'
       }
@@ -154,27 +151,52 @@ export function ReajusteSendModal({
     const mgmt: ManagementCompanyInfo | null = c.managementCompany ?? null
     const isTestMode = emailMode === 'PRUEBA'
 
-    if (found.kind === 'TASA' && c.periodAdjustment) {
-      return buildReajusteEmail({
-        config: emailConfig,
-        management: mgmt,
-        tenantName: c.tenantName,
-        tenantEmail: c.tenantEmail,
-        building: c.building,
-        unitNumber: c.unitNumber,
-        periodLabel: c.periodAdjustment.periodLabel,
-        effectiveDate: c.periodAdjustment.effectiveDate,
-        previousRent: c.periodAdjustment.previousRent,
-        adjustmentAmount: c.periodAdjustment.adjustmentAmount,
-        newRent: c.periodAdjustment.newRent,
-        appliedRate: c.periodAdjustment.appliedRate,
-        baseRate: c.periodAdjustment.baseRate,
-        ruleApplied: c.periodAdjustment.ruleApplied,
-        monthsElapsed: c.periodAdjustment.monthsElapsed,
-        notes: c.periodAdjustment.notes,
-        isTestMode,
-        testEmailTarget: testEmail,
-      })
+    if (found.kind === 'TASA') {
+      if (c.periodAdjustment) {
+        return buildReajusteEmail({
+          config: emailConfig,
+          management: mgmt,
+          tenantName: c.tenantName,
+          tenantEmail: c.tenantEmail,
+          building: c.building,
+          unitNumber: c.unitNumber,
+          periodLabel: c.periodAdjustment.periodLabel,
+          effectiveDate: c.periodAdjustment.effectiveDate,
+          previousRent: c.periodAdjustment.previousRent,
+          adjustmentAmount: c.periodAdjustment.adjustmentAmount,
+          newRent: c.periodAdjustment.newRent,
+          appliedRate: c.periodAdjustment.appliedRate,
+          baseRate: c.periodAdjustment.baseRate,
+          ruleApplied: c.periodAdjustment.ruleApplied,
+          monthsElapsed: c.periodAdjustment.monthsElapsed,
+          notes: c.periodAdjustment.notes,
+          isTestMode,
+          testEmailTarget: testEmail,
+        })
+      }
+      const calc = found.evalResult.rateCalc
+      if (calc) {
+        return buildReajusteEmail({
+          config: emailConfig,
+          management: mgmt,
+          tenantName: c.tenantName,
+          tenantEmail: c.tenantEmail,
+          building: c.building,
+          unitNumber: c.unitNumber,
+          periodLabel,
+          effectiveDate,
+          previousRent: calc.previousRent,
+          adjustmentAmount: calc.adjustmentAmount,
+          newRent: calc.newRent,
+          appliedRate: calc.appliedRate,
+          baseRate: calc.baseRate,
+          ruleApplied: calc.ruleLabel,
+          monthsElapsed: calc.monthsElapsed,
+          notes: null,
+          isTestMode,
+          testEmailTarget: testEmail,
+        })
+      }
     }
 
     return buildIpcNoticeEmail({
@@ -230,6 +252,7 @@ export function ReajusteSendModal({
           action: 'enqueue',
           periodLabel,
           effectiveDate,
+          baseRatePercent,
           mode: emailMode,
           testEmail,
           items: selectedItems.map((item) => ({
@@ -360,11 +383,12 @@ export function ReajusteSendModal({
                           </div>
                         ) : (
                           <div>
-                            <div className="font-semibold text-amber-600 dark:text-amber-400">
-                              {evalResult.rateCalc?.ruleLabel || 'Por Tasa'}
+                            <div className="font-bold text-emerald-600 dark:text-emerald-400">
+                              +{evalResult.rateCalc?.appliedRate ?? baseRatePercent}% →{' '}
+                              {formatClp(evalResult.rateCalc?.newRent)}
                             </div>
                             <div className="text-[10px] text-muted-foreground">
-                              Proyectado: {formatClp(evalResult.rateCalc?.newRent)}
+                              {evalResult.rateCalc?.ruleLabel || 'Por Tasa'} (calculado automático)
                             </div>
                           </div>
                         )
@@ -486,7 +510,7 @@ export function ReajusteSendModal({
             <>
               {renderSection(
                 '1. Reajuste por Tasa (Semestral)',
-                'Solo se pueden enviar los que ya tienen el reajuste aplicado en el período. Contratos ≤ 2 meses quedan exentos.',
+                'Se calcula automáticamente según antigüedad del contrato. Contratos ≤ 2 meses quedan exentos.',
                 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
                 groups.TASA
               )}
