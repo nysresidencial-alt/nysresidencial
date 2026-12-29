@@ -286,3 +286,129 @@ export function calculateSemiannualRateAdjustment(params: {
 export function formatClp(amount: number | null | undefined): string {
   return `$${Math.round(Number(amount) || 0).toLocaleString('es-CL')}`
 }
+
+export interface NoticeEvaluation {
+  category: AdjustmentCategory
+  ipcFrequency: IpcFrequency
+  monthsElapsed: number | null
+  isLessThanOneYear: boolean
+  rateCalc: RateCalculationResult | null
+  eligibleForNotice: boolean
+  defaultSelected: boolean
+  recentlyModified: boolean
+  warnings: string[]
+}
+
+/**
+ * Evalúa un contrato para el simulador / modal de pre-envío de avisos (Tasa, IPC, UF).
+ * - Tasa: aplica reglas <=2m exento, 2-6m proporcional, >=6m completa.
+ * - IPC: no usa proporcional automático; si lleva < 1 año (< 12 meses), marca alerta para revisión manual.
+ * - UF: se muestra separado y desmarcado por defecto.
+ */
+export function evaluateContractForNotice(params: {
+  adjustmentType: string | null | undefined
+  adjustmentFrequency: string | null | undefined
+  contractDate: string | null | undefined
+  effectiveDate: string
+  currentRent: number
+  baseRatePercent: number
+  tenantEmail: string | null | undefined
+  updatedAt?: string | null
+  auditedAt?: string | null
+  alreadyNotifiedInProd?: boolean
+}): NoticeEvaluation {
+  const category = normalizeAdjustmentCategory(params.adjustmentType)
+  const ipcFrequency = normalizeIpcFrequency(params.adjustmentType, params.adjustmentFrequency)
+  const startDate = parseContractDate(params.contractDate)
+  const refDate = parseContractDate(params.effectiveDate)
+  const monthsElapsed = startDate && refDate ? calculateMonthsElapsed(startDate, refDate) : null
+  const isLessThanOneYear = monthsElapsed !== null && monthsElapsed < 12
+
+  const nowMs = Date.now()
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000
+  const updatedRecent =
+    Boolean(params.updatedAt) && nowMs - new Date(params.updatedAt!).getTime() <= sevenDaysMs
+  const auditedRecent =
+    Boolean(params.auditedAt) && nowMs - new Date(params.auditedAt!).getTime() <= sevenDaysMs
+  const recentlyModified = updatedRecent || auditedRecent
+
+  const warnings: string[] = []
+  if (!params.tenantEmail || !params.tenantEmail.includes('@')) {
+    warnings.push('Sin correo registrado')
+  }
+  if (recentlyModified) {
+    warnings.push('Editado o auditado recientemente')
+  }
+  if (params.alreadyNotifiedInProd) {
+    warnings.push('Ya notificado en este período')
+  }
+
+  if (category === 'Tasa') {
+    const rateCalc = calculateSemiannualRateAdjustment({
+      contractDate: params.contractDate,
+      effectiveDate: params.effectiveDate,
+      currentRent: params.currentRent,
+      baseRatePercent: params.baseRatePercent,
+    })
+    if (rateCalc.rule === 'SIN_FECHA') {
+      warnings.push('Sin fecha de inicio de contrato')
+    }
+    const eligibleForNotice = rateCalc.eligible && params.currentRent > 0
+    return {
+      category,
+      ipcFrequency,
+      monthsElapsed,
+      isLessThanOneYear,
+      rateCalc,
+      eligibleForNotice,
+      defaultSelected: eligibleForNotice && !params.alreadyNotifiedInProd,
+      recentlyModified,
+      warnings,
+    }
+  }
+
+  if (category === 'IPC') {
+    if (monthsElapsed === null) {
+      warnings.push('Sin fecha de inicio — verificar antigüedad IPC')
+    } else if (isLessThanOneYear) {
+      warnings.push('Menos de 1 año — revisar caso particular')
+    }
+    return {
+      category,
+      ipcFrequency,
+      monthsElapsed,
+      isLessThanOneYear,
+      rateCalc: null,
+      eligibleForNotice: true,
+      defaultSelected: !isLessThanOneYear && monthsElapsed !== null && !params.alreadyNotifiedInProd,
+      recentlyModified,
+      warnings,
+    }
+  }
+
+  if (category === 'UF') {
+    return {
+      category,
+      ipcFrequency,
+      monthsElapsed,
+      isLessThanOneYear,
+      rateCalc: null,
+      eligibleForNotice: true,
+      defaultSelected: false, // UF viene desmarcado por defecto
+      recentlyModified,
+      warnings,
+    }
+  }
+
+  return {
+    category,
+    ipcFrequency,
+    monthsElapsed,
+    isLessThanOneYear,
+    rateCalc: null,
+    eligibleForNotice: false,
+    defaultSelected: false,
+    recentlyModified,
+    warnings,
+  }
+}

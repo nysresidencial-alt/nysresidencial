@@ -434,5 +434,48 @@ model MaintenanceBudget {
   updatedAt        DateTime        @updatedAt
 }
 
+model EmailJob {
+  id               String    @id @default(cuid())
+  batchId          String    // Agrupador del lote de envío (ej. uuid/cuid)
+  batchLabel       String    // ej. "Avisos Reajuste Enero 2027"
+  kind             String    // "TASA" | "IPC" | "UF"
+  mode             String    @default("PRUEBA") // "PRUEBA" | "PRODUCCION"
+  status           String    @default("PENDING") // "PENDING" | "PROCESSING" | "SENT" | "SKIPPED" | "ERROR"
+  contractId       String?
+  adjustmentId     String?
+  recipientEmail   String
+  recipientName    String
+  propertyLabel    String
+  managementName   String?
+  managementEmail  String?
+  subject          String
+  htmlBody         String
+  attempts         Int       @default(0)
+  lastError        String?
+  sentAt           DateTime?
+  createdBy        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([batchId, status])
+}
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  userName    String
+  module      String   // "contratos", "arriendos", "reajustes", "vouchers", etc.
+  action      String   // "CREATE", "UPDATE", "AUDIT", "DELETE", "EMAIL_ENQUEUED", etc.
+  entityType  String   // "RentalContract", "RentAdjustment", "LeaseVoucher", etc.
+  entityId    String
+  entityLabel String   // ej. "EL LIBERTADOR — D-201"
+  changes     Json?    // Detalle de campos modificados o metadata
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
 
 

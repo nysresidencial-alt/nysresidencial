@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client'
 import prisma from '@/lib/db'
 import { requireAdminAuth } from '@/lib/admin-auth'
 import { AdditionalContact, normalizeAdditionalContacts } from '@/lib/contract-contacts'
+import { logActivity } from '@/lib/activity-log'
 
 async function checkAuth(action: 'view' | 'create' | 'edit' | 'delete') {
   const session = await requireAdminAuth('vouchers', action)
@@ -177,6 +178,22 @@ export async function updateContractRecord(contractId: string, data: ContractFor
     revalidatePath('/admin/arriendos')
     revalidatePath('/admin/vouchers')
     revalidatePath('/admin/contratos')
+    await logActivity({
+      userId: session.id,
+      userName: session.name || session.email,
+      module: 'arriendos',
+      action: 'UPDATE',
+      entityType: 'RentalContract',
+      entityId: updated.id,
+      entityLabel: `${updated.building} — ${updated.unitNumber}`,
+      changes: {
+        tenantName: updated.tenantName,
+        contractDate: updated.contractDate,
+        totalRent: updated.totalRent,
+        status: updated.status,
+        isAudited: updated.isAudited,
+      },
+    })
     return {
       success: true,
       contract: {
@@ -213,6 +230,16 @@ export async function toggleContractAudit(
     })
 
     revalidatePath('/admin/arriendos')
+    await logActivity({
+      userId: session.id,
+      userName: session.name || session.email,
+      module: 'arriendos',
+      action: isAudited ? 'AUDIT' : 'UNAUDIT',
+      entityType: 'RentalContract',
+      entityId: updated.id,
+      entityLabel: `${updated.building} — ${updated.unitNumber}`,
+      changes: { isAudited, auditNotes: updated.auditNotes },
+    })
     return {
       success: true,
       isAudited: updated.isAudited,
@@ -404,6 +431,22 @@ export async function createContractRecord(data: ContractFormData) {
     revalidatePath('/admin/arriendos')
     revalidatePath('/admin/vouchers')
     revalidatePath('/admin/contratos')
+    await logActivity({
+      userId: session.id,
+      userName: session.name || session.email,
+      module: 'arriendos',
+      action: 'CREATE',
+      entityType: 'RentalContract',
+      entityId: created.id,
+      entityLabel: `${created.building} — ${created.unitNumber}`,
+      changes: {
+        tenantName: created.tenantName,
+        contractDate: created.contractDate,
+        totalRent: created.totalRent,
+        status: created.status,
+        isAudited: created.isAudited,
+      },
+    })
     return {
       success: true,
       contract: {

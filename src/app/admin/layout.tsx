@@ -4,6 +4,7 @@ import { AdminSidebarClient } from '@/components/admin/AdminSidebarClient'
 import { AdminThemeScope } from '@/components/admin/AdminThemeProvider'
 import { AdminTooltipProvider } from '@/components/admin/ui/AdminTooltip'
 import { AdminToastProvider } from '@/components/admin/ui/AdminToast'
+import { EmailQueueTracker } from '@/components/admin/EmailQueueTracker'
 
 export default async function AdminLayout({
   children,
@@ -31,6 +32,10 @@ export default async function AdminLayout({
           >
             {children}
           </AdminSidebarClient>
+          {(session?.isSuperadmin ||
+            session?.roleName?.toLowerCase().includes('contabilidad')) && (
+            <EmailQueueTracker />
+          )}
         </AdminToastProvider>
       </AdminTooltipProvider>
     </AdminThemeScope>

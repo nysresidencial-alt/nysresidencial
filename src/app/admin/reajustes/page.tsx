@@ -82,6 +82,9 @@ export default async function ReajustesAdminPage() {
     adjustmentAmount: c.adjustmentAmount,
     totalRent: c.totalRent,
     previousRent: c.previousRent,
+    isAudited: c.isAudited,
+    auditedAt: c.auditedAt ? c.auditedAt.toISOString() : null,
+    updatedAt: c.updatedAt.toISOString(),
     rentAdjustments: c.rentAdjustments.map((adj) => ({
       id: adj.id,
       contractId: adj.contractId,
