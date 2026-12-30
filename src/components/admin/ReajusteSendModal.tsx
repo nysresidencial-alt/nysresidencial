@@ -55,6 +55,7 @@ interface ReajusteSendModalProps {
   emailMode: 'PRUEBA' | 'PRODUCCION'
   testEmail: string
   emailConfig: EmailConfigData
+  prodNotifiedJobs?: { contractId: string; batchLabel: string }[]
   onEnqueued: (msg: string) => void
 }
 
@@ -68,20 +69,42 @@ export function ReajusteSendModal({
   emailMode,
   testEmail,
   emailConfig,
+  prodNotifiedJobs = [],
   onEnqueued,
 }: ReajusteSendModalProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [previewContractId, setPreviewContractId] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [alertFilter, setAlertFilter] = useState<'ALL' | 'NO_EMAIL' | 'NO_DATE' | 'SIN_DEFINIR'>('ALL')
+  const [showSinDefinir, setShowSinDefinir] = useState(false)
 
-  const evaluatedList = useMemo<EvaluatedNoticeContract[]>(() => {
+  const prodNotifiedSet = useMemo(() => {
+    const set = new Set<string>()
+    const periodLower = periodLabel.trim().toLowerCase()
+    for (const j of prodNotifiedJobs) {
+      if (j.batchLabel.toLowerCase().includes(periodLower)) {
+        set.add(j.contractId)
+      }
+    }
+    return set
+  }, [prodNotifiedJobs, periodLabel])
+
+  const { evaluatedList, sinDefinirList, noEmailCount, noDateCount } = useMemo(() => {
     const out: EvaluatedNoticeContract[] = []
+    const sinDef: EvaluatedNoticeContract['contract'][] = []
+    let missingEmail = 0
+    let missingDate = 0
+
     for (const c of contracts) {
+      if (!c.tenantEmail || !c.tenantEmail.includes('@')) missingEmail++
+      if (!c.contractDate || c.contractDate.trim() === '') missingDate++
+
       const currentRent = Math.round(c.totalRent || c.baseRent || 0)
-      const alreadyNotifiedInProd = Boolean(
-        c.periodAdjustment?.notifiedAt && c.periodAdjustment?.notifiedMode === 'PRODUCCION'
-      )
+      const alreadyNotifiedInProd =
+        Boolean(c.periodAdjustment?.notifiedAt && c.periodAdjustment?.notifiedMode === 'PRODUCCION') ||
+        prodNotifiedSet.has(c.id)
+
       const evalResult = evaluateContractForNotice({
         adjustmentType: c.adjustmentType,
         adjustmentFrequency: c.adjustmentFrequency,
@@ -94,6 +117,11 @@ export function ReajusteSendModal({
         auditedAt: c.auditedAt ?? null,
         alreadyNotifiedInProd,
       })
+
+      if (evalResult.category === 'Sin Definir') {
+        sinDef.push(c)
+        continue
+      }
 
       if (!evalResult.eligibleForNotice) continue
 
@@ -114,13 +142,20 @@ export function ReajusteSendModal({
 
       out.push({ contract: c, evalResult, kind, canCheck, disabledReason })
     }
-    return out
-  }, [contracts, effectiveDate, baseRatePercent, emailMode])
+    return {
+      evaluatedList: out,
+      sinDefinirList: sinDef,
+      noEmailCount: missingEmail,
+      noDateCount: missingDate,
+    }
+  }, [contracts, effectiveDate, baseRatePercent, emailMode, prodNotifiedSet])
 
   useEffect(() => {
     if (!isOpen) return
     setSubmitError(null)
     setPreviewContractId(null)
+    setAlertFilter('ALL')
+    setShowSinDefinir(false)
     const initial = new Set<string>()
     for (const item of evaluatedList) {
       if (item.canCheck && item.evalResult.defaultSelected) {
@@ -130,13 +165,26 @@ export function ReajusteSendModal({
     setSelectedIds(initial)
   }, [isOpen, evaluatedList])
 
+  const filteredEvaluated = useMemo(() => {
+    if (alertFilter === 'NO_EMAIL') {
+      return evaluatedList.filter((i) => !i.contract.tenantEmail || !i.contract.tenantEmail.includes('@'))
+    }
+    if (alertFilter === 'NO_DATE') {
+      return evaluatedList.filter((i) => !i.contract.contractDate || i.contract.contractDate.trim() === '')
+    }
+    if (alertFilter === 'SIN_DEFINIR') {
+      return []
+    }
+    return evaluatedList
+  }, [evaluatedList, alertFilter])
+
   const groups = useMemo(() => {
     return {
-      TASA: evaluatedList.filter((i) => i.kind === 'TASA'),
-      IPC: evaluatedList.filter((i) => i.kind === 'IPC'),
-      UF: evaluatedList.filter((i) => i.kind === 'UF'),
+      TASA: filteredEvaluated.filter((i) => i.kind === 'TASA'),
+      IPC: filteredEvaluated.filter((i) => i.kind === 'IPC'),
+      UF: filteredEvaluated.filter((i) => i.kind === 'UF'),
     }
-  }, [evaluatedList])
+  }, [filteredEvaluated])
 
   const selectedItems = useMemo(
     () => evaluatedList.filter((i) => selectedIds.has(i.contract.id)),
@@ -502,7 +550,59 @@ export function ReajusteSendModal({
             </div>
           )}
 
-          {evaluatedList.length === 0 ? (
+          {/* Barra de diagnóstico de datos pendientes */}
+          <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-muted/30 border border-border text-xs">
+            <span className="font-bold text-muted-foreground mr-1">Diagnóstico rápido:</span>
+            <button
+              type="button"
+              onClick={() => setAlertFilter('ALL')}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                alertFilter === 'ALL'
+                  ? 'bg-foreground text-background'
+                  : 'bg-background border border-border text-foreground hover:bg-muted'
+              }`}
+            >
+              Todos ({evaluatedList.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAlertFilter(alertFilter === 'SIN_DEFINIR' ? 'ALL' : 'SIN_DEFINIR')
+                setShowSinDefinir(true)
+              }}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                alertFilter === 'SIN_DEFINIR'
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
+              }`}
+            >
+              Sin Definir ({sinDefinirList.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAlertFilter(alertFilter === 'NO_EMAIL' ? 'ALL' : 'NO_EMAIL')}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                alertFilter === 'NO_EMAIL'
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-rose-500/10 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20'
+              }`}
+            >
+              Sin correo ({noEmailCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setAlertFilter(alertFilter === 'NO_DATE' ? 'ALL' : 'NO_DATE')}
+              className={`px-2.5 py-1 rounded-full font-semibold cursor-pointer transition-colors ${
+                alertFilter === 'NO_DATE'
+                  ? 'bg-blue-500 text-white'
+                  : 'bg-blue-500/10 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20'
+              }`}
+            >
+              Sin fecha contrato ({noDateCount})
+            </button>
+          </div>
+
+          {evaluatedList.length === 0 && sinDefinirList.length === 0 ? (
             <div className="text-center py-10 text-sm text-muted-foreground">
               No hay contratos elegibles para avisos de reajuste en {periodLabel}.
             </div>
@@ -525,6 +625,67 @@ export function ReajusteSendModal({
                 'Agrupados aparte y desmarcados por defecto.',
                 'bg-purple-500/10 text-purple-700 dark:text-purple-400',
                 groups.UF
+              )}
+
+              {sinDefinirList.length > 0 && (alertFilter === 'ALL' || alertFilter === 'SIN_DEFINIR') && (
+                <div className="border border-amber-500/30 rounded-2xl overflow-hidden bg-background">
+                  <button
+                    type="button"
+                    onClick={() => setShowSinDefinir((v) => !v)}
+                    className="w-full px-4 py-3 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <div>
+                      <span className="text-xs font-black text-foreground">
+                        4. Sin Definir ({sinDefinirList.length} contratos — no se notifican hasta clasificar)
+                      </span>
+                      <p className="text-[11px] text-muted-foreground">
+                        Clasifícalos en la pestaña &quot;Sin Definir&quot; si deben recibir aviso de Tasa o IPC.
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold text-amber-700 dark:text-amber-400">
+                      {showSinDefinir ? 'Ocultar' : 'Ver listado'}
+                    </span>
+                  </button>
+                  {showSinDefinir && (
+                    <div className="overflow-x-auto max-h-60 overflow-y-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-muted/20 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                          <tr>
+                            <th className="py-2 px-3">Propiedad / Arrendatario</th>
+                            <th className="py-2 px-3">Fecha Contrato</th>
+                            <th className="py-2 px-3">Correo</th>
+                            <th className="py-2 px-3 text-right">Canon Actual</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {sinDefinirList.map((c) => (
+                            <tr key={c.id}>
+                              <td className="py-2 px-3">
+                                <div className="font-bold text-foreground">
+                                  {c.building} {c.unitNumber}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground">{c.tenantName}</div>
+                              </td>
+                              <td className="py-2 px-3">
+                                {c.contractDate || (
+                                  <span className="text-amber-600 font-semibold">Sin fecha</span>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 font-mono text-[11px]">
+                                {c.tenantEmail || (
+                                  <span className="text-rose-600 font-semibold">Sin correo</span>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 text-right tabular-nums font-semibold">
+                                {formatClp(c.totalRent || c.baseRent)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               )}
             </>
           )}

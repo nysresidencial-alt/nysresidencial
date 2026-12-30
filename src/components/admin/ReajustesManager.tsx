@@ -104,6 +104,7 @@ interface ReajustesManagerProps {
   companies: { id: string; code: string; name: string }[]
   initialEmailConfig?: EmailConfigData
   managementCompanies?: ManagementCompanyInfo[]
+  prodNotifiedJobs?: { contractId: string; batchLabel: string }[]
 }
 
 type CategoryTab = 'Tasa' | 'Sin Definir' | 'IPC' | 'Otros'
@@ -135,6 +136,7 @@ export function ReajustesManager({
   companies,
   initialEmailConfig,
   managementCompanies = [],
+  prodNotifiedJobs = [],
 }: ReajustesManagerProps) {
   const periodOptions = useMemo(() => getSemiannualPeriodOptions(), [])
   const defaultPeriod = useMemo(() => getDefaultSemiannualPeriod(), [])
@@ -1705,6 +1707,7 @@ export function ReajustesManager({
         emailMode={emailMode}
         testEmail={emailConfig.testEmail || TEST_EMAIL}
         emailConfig={emailConfig}
+        prodNotifiedJobs={prodNotifiedJobs}
         onEnqueued={(msg) => showFeedback(msg, 'success')}
       />
       {/* ============================================================ */}

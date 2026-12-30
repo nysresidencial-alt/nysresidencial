@@ -21,7 +21,7 @@ export default async function ReajustesAdminPage() {
     redirect('/admin')
   }
 
-  const [companies, contracts, emailConfig, managementCompanies] = await Promise.all([
+  const [companies, contracts, emailConfig, managementCompanies, prodEmailJobs] = await Promise.all([
     prisma.ownerCompany.findMany({
       where: { contracts: { some: { isOwnerActive: true } } },
       select: { id: true, code: true, name: true },
@@ -48,6 +48,17 @@ export default async function ReajustesAdminPage() {
     }),
     getEmailConfig(),
     getManagementCompanies(),
+    prisma.emailJob.findMany({
+      where: {
+        status: 'SENT',
+        mode: 'PRODUCCION',
+        contractId: { not: null },
+      },
+      select: {
+        contractId: true,
+        batchLabel: true,
+      },
+    }),
   ])
 
   const serializedContracts = contracts.map((c) => ({
@@ -115,6 +126,7 @@ export default async function ReajustesAdminPage() {
         companies={companies}
         initialEmailConfig={emailConfig}
         managementCompanies={managementCompanies}
+        prodNotifiedJobs={prodEmailJobs.filter((j): j is { contractId: string; batchLabel: string } => Boolean(j.contractId))}
       />
     </div>
   )

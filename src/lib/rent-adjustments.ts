@@ -321,6 +321,7 @@ export function evaluateContractForNotice(params: {
   const ipcFrequency = normalizeIpcFrequency(params.adjustmentType, params.adjustmentFrequency)
   const startDate = parseContractDate(params.contractDate)
   const refDate = parseContractDate(params.effectiveDate)
+  const isJulyPeriod = (params.effectiveDate || '').includes('-07-')
   const monthsElapsed = startDate && refDate ? calculateMonthsElapsed(startDate, refDate) : null
   const isLessThanOneYear = monthsElapsed !== null && monthsElapsed < 12
 
@@ -368,10 +369,14 @@ export function evaluateContractForNotice(params: {
   }
 
   if (category === 'IPC') {
+    const isAnnualInJuly = ipcFrequency === 'ANUAL' && isJulyPeriod
     if (monthsElapsed === null) {
       warnings.push('Sin fecha de inicio — verificar antigüedad IPC')
     } else if (isLessThanOneYear) {
       warnings.push('Menos de 1 año — revisar caso particular')
+    }
+    if (isAnnualInJuly) {
+      warnings.push('IPC Anual — verificar si corresponde en Julio')
     }
     return {
       category,
@@ -380,7 +385,11 @@ export function evaluateContractForNotice(params: {
       isLessThanOneYear,
       rateCalc: null,
       eligibleForNotice: true,
-      defaultSelected: !isLessThanOneYear && monthsElapsed !== null && !params.alreadyNotifiedInProd,
+      defaultSelected:
+        !isLessThanOneYear &&
+        !isAnnualInJuly &&
+        monthsElapsed !== null &&
+        !params.alreadyNotifiedInProd,
       recentlyModified,
       warnings,
     }
