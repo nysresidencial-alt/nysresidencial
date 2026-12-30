@@ -379,6 +379,11 @@ export async function assignVoucherReceiptNumber(voucherId: string) {
  * Auto-asigna correlativos de N° de Recibo a todos los vouchers de un mes que aún no tienen número.
  * Mantiene orden consecutivo por empresa para garantizar trazabilidad.
  */
+function isPlaceholderTenantName(name: string | null | undefined): boolean {
+  const normalized = (name || '').trim().toLowerCase()
+  return normalized === '' || normalized === 'por asignar' || normalized === 'disponible' || normalized === 'vendido'
+}
+
 export async function autoAssignMissingReceipts(month?: string, year?: number) {
   await checkAuth('edit')
 
@@ -389,6 +394,11 @@ export async function autoAssignMissingReceipts(month?: string, year?: number) {
         { receiptNumber: '' },
         { receiptNumber: 'S/N' },
       ],
+      paymentStatus: { notIn: ['Disponible', 'Vendido', 'Nulo'] },
+      contract: {
+        isOwnerActive: true,
+        status: { in: ['Ocupado', 'OCUPADO', 'ocupado', 'EN RETIRO', 'En Retiro', 'en retiro'] },
+      },
     }
 
     if (month && month !== 'TODOS') {
@@ -420,6 +430,7 @@ export async function autoAssignMissingReceipts(month?: string, year?: number) {
     let assignedCount = 0
 
     for (const voucher of vouchersToAssign) {
+      if (isPlaceholderTenantName(voucher.contract?.tenantName)) continue
       const compId = voucher.companyId || voucher.contract?.companyId || null
       const compIdKey = compId || 'GENERAL'
 
@@ -502,6 +513,10 @@ export async function generateMonthVouchers(month: string, year: number) {
     const companyRunningNumMap = new Map<string, number>()
 
     for (const contract of contracts) {
+      if (isPlaceholderTenantName(contract.tenantName)) {
+        skippedCount++
+        continue
+      }
       // Verificar si ya existe voucher para este contrato y mes
       const exists = await prisma.leaseVoucher.findFirst({
         where: {
