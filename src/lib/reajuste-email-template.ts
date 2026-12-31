@@ -273,7 +273,7 @@ export function buildIpcNoticeEmail(params: IpcNoticeEmailParams): {
       ${testBannerHtml}
       <p style="margin-top:0;">Estimado/a <strong>${escapeHtml(params.tenantName)}</strong>,</p>
       <p>
-        Junto con saludar cordialmente, le informamos que para el mes de <strong>${escapeHtml(periodMonthName)}</strong> (${escapeHtml(params.periodLabel)}), según lo estipulado en su contrato de arriendo, corresponde aplicar el reajuste al valor del arriendo de acuerdo con la variación del <strong>IPC</strong>.
+        Junto con saludar cordialmente, le informamos que a contar de <strong>${escapeHtml(params.periodLabel)}</strong> corresponde reajustar el valor de su arriendo según la variación del <strong>IPC</strong>, conforme a lo establecido en su contrato.
       </p>
 
       <div class="info-box">
