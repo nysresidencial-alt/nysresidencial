@@ -65,6 +65,7 @@ export default async function ReajustesAdminPage() {
     id: c.id,
     companyId: c.companyId,
     company: c.company,
+    newAssignee: c.newAssignee,
     managementCompanyId: c.managementCompanyId,
     managementCompany: c.managementCompany
       ? {

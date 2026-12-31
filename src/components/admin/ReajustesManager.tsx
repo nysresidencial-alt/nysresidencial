@@ -76,6 +76,7 @@ export interface ReajusteContractItem {
   id: string
   companyId: string | null
   company: { id: string; code: string; name: string } | null
+  newAssignee?: string | null
   managementCompanyId?: string | null
   managementCompany?: ManagementCompanyInfo | null
   building: string

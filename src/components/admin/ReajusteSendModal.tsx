@@ -178,12 +178,17 @@ export function ReajusteSendModal({
     return evaluatedList
   }, [evaluatedList, alertFilter])
 
-  const groups = useMemo(() => {
-    return {
-      TASA: filteredEvaluated.filter((i) => i.kind === 'TASA'),
-      IPC: filteredEvaluated.filter((i) => i.kind === 'IPC'),
-      UF: filteredEvaluated.filter((i) => i.kind === 'UF'),
+  const companyGroups = useMemo(() => {
+    const map = new Map<string, EvaluatedNoticeContract[]>()
+    for (const item of filteredEvaluated) {
+      const compName = (item.contract.company?.name || 'Sin Empresa').trim()
+      const arr = map.get(compName) || []
+      arr.push(item)
+      map.set(compName, arr)
     }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'es'))
+      .map(([companyName, items]) => ({ companyName, items }))
   }, [filteredEvaluated])
 
   const selectedItems = useMemo(
@@ -327,20 +332,19 @@ export function ReajusteSendModal({
     }
   }
 
-  const renderSection = (
-    title: string,
-    subtitle: string,
-    badgeColor: string,
-    items: EvaluatedNoticeContract[]
-  ) => {
+  const renderCompanySection = (companyName: string, items: EvaluatedNoticeContract[]) => {
     if (items.length === 0) return null
     const checkable = items.filter((i) => i.canCheck)
     const selectedInGroup = checkable.filter((i) => selectedIds.has(i.contract.id)).length
     const allChecked = checkable.length > 0 && selectedInGroup === checkable.length
 
+    const tasaCount = items.filter((i) => i.kind === 'TASA').length
+    const ipcCount = items.filter((i) => i.kind === 'IPC').length
+    const ufCount = items.filter((i) => i.kind === 'UF').length
+
     return (
-      <div className="border border-border rounded-2xl overflow-hidden bg-background">
-        <div className="px-4 py-3 bg-muted/40 border-b border-border flex items-center justify-between gap-3">
+      <div key={companyName} className="border border-border rounded-2xl overflow-hidden bg-background">
+        <div className="px-4 py-3 bg-muted/40 border-b border-border flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <input
               type="checkbox"
@@ -350,13 +354,21 @@ export function ReajusteSendModal({
               className="w-4 h-4 rounded accent-primary cursor-pointer"
             />
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-foreground">{title}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeColor}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-black text-foreground">{companyName}</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary">
                   {selectedInGroup}/{items.length} seleccionados
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground">{subtitle}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {[
+                  tasaCount > 0 ? `Tasa: ${tasaCount}` : null,
+                  ipcCount > 0 ? `IPC Anual: ${ipcCount}` : null,
+                  ufCount > 0 ? `UF: ${ufCount}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
             </div>
           </div>
         </div>
@@ -367,7 +379,9 @@ export function ReajusteSendModal({
               <tr>
                 <th className="py-2 px-3 w-8"></th>
                 <th className="py-2 px-3">Propiedad / Arrendatario</th>
+                <th className="py-2 px-3">Asignatario</th>
                 <th className="py-2 px-3">Fecha Contrato</th>
+                <th className="py-2 px-3">Tipo</th>
                 <th className="py-2 px-3">Qué llevará el correo</th>
                 <th className="py-2 px-3">Alertas / Estado</th>
                 <th className="py-2 px-3 text-right">Vista</th>
@@ -380,6 +394,7 @@ export function ReajusteSendModal({
                   evalResult.monthsElapsed !== null
                     ? `${evalResult.monthsElapsed.toLocaleString('es-CL', { maximumFractionDigits: 1 })} meses`
                     : 'Sin fecha'
+                const assignee = (c.newAssignee || '').trim() || companyName
 
                 return (
                   <tr
@@ -412,11 +427,29 @@ export function ReajusteSendModal({
                           : c.tenantEmail || 'Sin correo'}
                       </div>
                     </td>
+                    <td className="py-2.5 px-3 align-top text-[11px] text-foreground font-medium">
+                      {assignee}
+                    </td>
                     <td className="py-2.5 px-3 align-top whitespace-nowrap">
                       <div className="font-semibold text-foreground">
                         {c.contractDate || 'Sin fecha'}
                       </div>
                       <div className="text-[10px] text-muted-foreground">{monthsStr}</div>
+                    </td>
+                    <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                      {kind === 'TASA' ? (
+                        <span className="inline-flex px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                          Tasa
+                        </span>
+                      ) : kind === 'IPC' ? (
+                        <span className="inline-flex px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 text-[10px] font-bold">
+                          IPC Anual
+                        </span>
+                      ) : (
+                        <span className="inline-flex px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-700 dark:text-purple-400 text-[10px] font-bold">
+                          UF
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 align-top">
                       {kind === 'TASA' ? (
@@ -608,23 +641,8 @@ export function ReajusteSendModal({
             </div>
           ) : (
             <>
-              {renderSection(
-                '1. Reajuste por Tasa (Semestral)',
-                'Se calcula automáticamente según antigüedad del contrato. Contratos ≤ 2 meses quedan exentos.',
-                'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-                groups.TASA
-              )}
-              {renderSection(
-                '2. Reajuste por IPC (Aviso preventivo INE)',
-                'Se envía correo formal avisando que el reajuste por IPC se reflejará en el recibo. Contratos < 1 año vienen desmarcados para revisión manual.',
-                'bg-blue-500/10 text-blue-700 dark:text-blue-400',
-                groups.IPC
-              )}
-              {renderSection(
-                '3. Contratos en UF',
-                'Agrupados aparte y desmarcados por defecto.',
-                'bg-purple-500/10 text-purple-700 dark:text-purple-400',
-                groups.UF
+              {companyGroups.map(({ companyName, items }) =>
+                renderCompanySection(companyName, items)
               )}
 
               {sinDefinirList.length > 0 && (alertFilter === 'ALL' || alertFilter === 'SIN_DEFINIR') && (
